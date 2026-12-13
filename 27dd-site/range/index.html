@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>27DD オープンレンジ表</title>
+<meta name="claude:search" content="PL 2-7 Double Drawの6-max・50BBで、席ごとにどのハンドからオープンするかをまとめたレンジ表。ソルバー計算の結果を、UTGからSBへ席が下がるごとに追加されるハンドの一覧と、区分ごとの頻度表で示す。ハンドを入力して席ごとのオープン頻度を調べられる、トランプの白地に黒と赤の早見表。">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Roboto+Condensed:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 卓の横に置く早見表。簡潔で、迷わせない
+   IDEA: 席が下がるたびにハンドが足されていく「席のはしご」を、トランプの札のような小さなチップで描く
+   PICTURE: UTG→SBの5列。各列にその席で新しく加わるハンドのチップ
+   COLOUR and TYPE: 札の白地、墨、カードの赤を主に。区分ごとに5色。Noto Sans JP、ハンドは Roboto Condensed
+   LAYOUT: 見出し → 席ごとのオープン率 → はしご → 詳細表と検索 → 前提 */
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf7,#151514);--card:light-dark(#fff,#1f1e1c);--ink:light-dark(#141413,#f0eee8);--mute:light-dark(#66625a,#a7a298);--line:light-dark(#e2ded5,#36342f);--red:light-dark(#c8102e,#ff5566);
+--c-made:light-dark(#1d1d1f,#ece9e2);--c-t:light-dark(#7a5a3e,#c9a27e);--c-d1:light-dark(#c8102e,#ff5566);--c-d9:light-dark(#d9622b,#ff8a55);--c-d2:light-dark(#9a7400,#e2b93b);--c-d3:light-dark(#4f739c,#8fb3dc)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans JP",system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
+.band{padding:clamp(18px,3vw,36px) max(4vw,14px);max-width:1240px;margin:auto}
+h1{font-size:clamp(28px,4.2vw,44px);line-height:1.08;margin:0 0 8px;text-wrap:balance}
+h2{font-size:22px;margin:0 0 12px}
+.mute{color:var(--mute);font-size:14px}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.hand{font-family:"Roboto Condensed","Noto Sans JP",sans-serif;font-weight:700;letter-spacing:.02em}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media print{.noprint{display:none!important}body{background:#fff}}
+</style>
+</head>
+<body><div style="position:sticky;top:0;z-index:999;background:#16213a;color:#fff;font:13px/1 'Noto Sans CJK JP','Hiragino Sans',sans-serif;padding:9px 16px;display:flex;gap:16px;align-items:center"><a href="../index.html" style="color:#fff;text-decoration:none;font-weight:700">← 27DD 戦略研究まとめ</a><a href="../guide/index.html" style="color:#c9d6ff;text-decoration:none">戦略ガイド</a><a href="../range/index.html" style="color:#c9d6ff;text-decoration:none">オープンレンジ表</a><a href="../viewer/index.html" style="color:#c9d6ff;text-decoration:none">ソルバー・ビューア</a></div>
+<style>
+.top{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:end;justify-content:space-between}
+.toggle{display:inline-flex;border:1px solid var(--ink);border-radius:10px;overflow:hidden}
+.toggle button{border:0;background:transparent;padding:9px 14px;min-height:44px;cursor:pointer;font-weight:500}
+.toggle button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:18px}
+.seat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.seat .nm{font-weight:700;font-size:18px}
+.seat .pct{font-size:clamp(24px,3.4vw,34px);font-weight:700;line-height:1.1}
+.seat .sz{font-size:13px;color:var(--mute)}
+.mbar{display:flex;height:10px;border-radius:3px;overflow:hidden;background:var(--line);margin-top:8px}
+.mbar i{display:block;height:100%}
+@media(max-width:600px){.seats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+<header class="band" style="padding-bottom:4px">
+<div class="top"><div><h1>27DD オープンレンジ表</h1>
+<p class="mute" style="margin:0">PL 2-7 Double Draw、6-max、全員50BB、0.5/1BB、アンティなし。全員降りて回ってきたときのオープン（リンプなし）。ソルバーの近似均衡から作成。</p></div>
+<div class="toggle noprint" role="group" aria-label="モデル"><button id="m-oc" aria-pressed="true">標準モデル</button><button id="m-base" aria-pressed="false">基本モデル</button></div></div>
+<div class="seats" id="seats"></div>
+<p class="mute" style="margin:8px 0 0" id="modelnote"></p>
+</header>
+
+<style>
+.ladder{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.col{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:12px}
+.col h3{margin:0;font-size:17px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.col h3 small{font-weight:400;color:var(--mute);font-size:13px}
+.grp{display:grid;gap:6px}
+.grp .gl{font-size:12px;color:var(--mute);display:flex;align-items:center;gap:6px}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{display:inline-flex;align-items:baseline;gap:3px;border-radius:6px;padding:3px 7px;font-size:15px;color:#fff;background:var(--c)}
+.chip.mix{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--c)}
+.chip sub{font:500 11px "Noto Sans JP",sans-serif;vertical-align:baseline;opacity:.9}
+.rule{font-size:14px;line-height:1.5;border-left:4px solid var(--c);padding-left:8px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--c)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mute);margin:0 0 12px}
+@media(max-width:900px){.ladder{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.ladder{grid-template-columns:1fr}}
+</style>
+<section class="band" style="padding-top:12px">
+<h2>席ごとに追加されるハンド</h2>
+<div class="legend" id="legend"></div>
+<div class="ladder" id="ladder"></div>
+<p class="mute" style="margin-top:10px"><b>区分は初回の交換での打ち方で分けている。</b>9ローの完成役でも、初回に崩すもの（97432 など）はD1に入れた。<b>Tローは、Tを除いた4枚の形にまとめた</b>（T7432 は 7432、T9732 は 9732 の行に含む）。<b>9入りの4枚</b>は、解での打ち方で2つに分けた。9732・9532 などは9を捨ててD2として引き、9654・9543 などは9を残してD1として引く。混ざる手は多い方に入れた。<br>各列は「その席で新しくオープンに加わるハンド」。前の席でオープンするハンドは後ろの席でもオープンする（SBはほぼ全部）。<b>塗りつぶし</b>はその席で75%以上、<b>枠だけ</b>のチップは50〜75%の混合（数字はその席での頻度）。</p>
+</section>
+
+<style>
+.find{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:16px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.find input{width:100%;font-size:18px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:46px}
+.fres{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.fres div{text-align:center;border-radius:8px;padding:6px 4px;background:var(--bg);border:1px solid var(--line)}
+.fres b{display:block;font-size:20px}
+@media(max-width:640px){.find{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}
+th,td{padding:5px 8px;border-bottom:1px solid var(--line);font-size:14px;text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:500;color:var(--mute);background:light-dark(#f3f0ea,#262523)}
+td.h{font-size:15px}
+.scroll{overflow-x:auto}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 10px}
+.tabs button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;min-height:40px;cursor:pointer;font-size:14px}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+</style>
+<section class="band" style="padding-top:0">
+<h2>ハンドを調べる・詳細表</h2>
+<div class="find noprint"><div><label for="q" style="font-weight:500">ハンド</label><input id="q" placeholder="例 9732K、T7432、86532" autocomplete="off" spellcheck="false"></div><div id="fres" class="mute">5枚を入力すると、席ごとのオープン頻度を表示します。</div></div>
+<div class="tabs noprint" id="tabs"></div>
+<div class="scroll"><table id="tbl"></table></div>
+</section>
+
+<section class="band" style="padding-top:0">
+<h2>読み方と前提</h2>
+<ul style="margin:0;padding-left:1.2em;max-width:78ch">
+<li><b>ハンドの区分：</b>T以下の完成役は5枚の組で区別する（例：T7432）。それ以外は、9以下の異なるランクを低い順に最大4つ取り出した形で区別する（例：9732K は「9732」、7432 に2のペアが付いても「7432」）。5枚目のペアやJ・Q・K・Aは区別しない。</li>
+<li><b>区分は初回の交換での打ち方：</b><b>パット</b>は初回もパットする完成役。<b>D1</b>は4枚残し、<b>D2</b>は3枚残し、<b>D3</b>は2枚残し。9ローの完成役の多くは初回に崩すのでD1に含めた。<b>Tローは、Tを除いた4枚の行にまとめた</b>（オープン頻度は出現頻度で重み付けした平均）。打ち方は、50BBのシングルレイズポットの解（OOPとIP、オープン側の違いを平均）から取った。詳細表の「初回の交換」列に、打ち方の内訳を示した。</li>
+<li><b>9入りの4枚（9xxx）：</b>9以外の3枚が良い形（732・532・742 など）なら、9を捨ててD2として引く。9を捨てると弱い形しか残らないとき（654・543 など）は、9を残してD1として引く。</li>
+<li><b>第2交換で9ロー・Tローになった場合</b>は別の判断になる。相手が引くなら、9ローと T9xxx・T8532 はパット、T7432 は崩すのが基本。</li>
+<li><b>オープン額：</b>UTG・HJ・SBは3BB、CO・BTNは2.5BB。</li>
+<li><b>標準モデル：</b>オープンへのコールドコールとオーバーコールを認める。3人以上で交換に進んだ場合は、ソルバーの初回交換の方針で引き合った勝率に、2人のポストドローから求めたベットの価値を人数で割り引いて加えて評価する。BTNは約40%。BTNの境目の手はEV差が小さく、45〜50%まで広げても損失はごくわずか。</li>
+<li><b>基本モデル（参考）：</b>オープンへのコールは1人まで（交換は常にヘッズアップ）。</li>
+<li>ポストドローは、シングルレイズポット2種（オープンした側で分割）、3ベットポット、オールインの4つを解き、プリドローと交互に2回解き直した。各席の最適反応による改善は0.007〜0.031BB/ハンド。</li>
+</ul>
+<p class="mute">2026-12-13 計算（マルチウェイの評価を改善）。詳細な戦略は「27DD ソルバー・ビューア」を参照。</p>
+</section>
+
+<script>
+{
+const D={"classes":[["made","75432",3.92,[100,100,100,100,100],[100,100,100,100,100],null,[100,0,0,0]],["made","76432",3.92,[100,100,100,100,100],[100,100,100,100,100],null,[100,0,0,0]],["made","76532",3.92,[100,100,100,100,100],[100,100,100,100,100],null,[100,0,0,0]],["made","76542",3.92,[100,100,100,100,100],[100,100,100,100,100],null,[99,0,0,0]],["made","85432",3.92,[100,100,100,100,100],[100,100,100,100,100],null,[99,0,0,0]],["made","86432",3.92,[100,100,100,100,100],[100,100,100,100,100],null,[99,0,0,0]],["made","86532",3.92,[100,100,100,100,100],[100,100,100,100,100],null,[99,0,0,0]],["made","86542",3.92,[100,100,100,100,100],[100,100,100,100,100],null,[99,0,0,0]],["made","86543",3.92,[100,100,100,100,100],[100,100,100,100,100],null,[99,0,0,0]],["made","87432",3.92,[100,100,100,100,99],[99,100,100,100,100],null,[95,4,0,0]],["made","87532",3.92,[99,99,99,99,100],[99,99,99,100,100],null,[95,4,0,0]],["made","87542",3.92,[99,99,100,99,99],[99,99,99,100,99],null,[95,4,0,0]],["made","87543",3.92,[99,99,99,99,99],[99,99,99,100,100],null,[98,1,1,0]],["made","87632",3.92,[99,99,99,99,99],[99,99,99,99,99],null,[90,9,0,0]],["made","87642",3.92,[99,99,99,99,99],[99,99,99,99,99],null,[91,8,0,0]],["made","87643",3.92,[99,99,99,99,99],[99,99,99,99,99],null,[98,1,0,0]],["made","87652",3.92,[99,99,99,99,99],[99,99,99,99,99],null,[84,15,0,0]],["made","87653",3.92,[99,99,99,99,99],[99,99,99,99,99],null,[98,1,1,0]],["made","95432",3.92,[99,98,99,99,99],[99,99,99,99,99],null,[6,92,1,0]],["made","96432",3.92,[98,98,99,99,99],[98,99,99,99,99],null,[37,62,1,0]],["made","96532",3.92,[98,98,98,99,98],[98,98,99,99,99],null,[52,46,1,0]],["made","96542",3.92,[98,98,98,99,98],[98,98,98,99,99],null,[73,25,1,1]],["made","96543",3.92,[98,98,98,99,99],[98,98,98,99,99],null,[98,1,1,1]],["made","97432",3.92,[99,99,99,100,99],[99,99,100,99,99],null,[1,98,0,0]],["made","97532",3.92,[99,99,99,99,99],[99,99,99,99,99],null,[1,98,0,0]],["made","97542",3.92,[99,99,99,99,99],[99,99,99,99,99],null,[1,98,0,0]],["made","97543",3.92,[98,98,98,98,99],[98,98,98,98,98],null,[40,59,1,1]],["made","97632",3.92,[99,99,99,99,99],[99,99,99,99,99],null,[1,98,0,0]],["made","97642",3.92,[99,99,99,99,99],[99,99,99,99,99],null,[1,98,1,0]],["made","97643",3.92,[98,98,98,98,98],[98,97,98,98,98],null,[62,37,1,0]],["made","97652",3.92,[99,99,99,99,99],[99,99,99,99,99],null,[1,98,1,0]],["made","97653",3.92,[98,98,98,98,98],[97,97,98,98,98],null,[75,24,1,1]],["made","97654",3.92,[98,97,97,98,98],[97,97,98,98,98],null,[90,8,1,1]],["made","98432",3.92,[99,99,99,99,99],[99,99,99,99,99],null,[2,96,1,1]],["made","98532",3.92,[99,99,99,99,99],[99,99,99,99,99],null,[3,94,2,1]],["made","98542",3.92,[99,99,98,99,98],[99,99,99,99,99],null,[5,93,2,1]],["made","98543",3.92,[99,99,98,99,99],[98,99,99,99,99],null,[4,95,1,1]],["made","98632",3.92,[98,98,98,99,98],[98,99,99,98,99],null,[3,94,1,1]],["made","98642",3.92,[98,99,98,98,98],[98,98,99,99,99],null,[3,94,2,1]],["made","98643",3.92,[98,98,98,99,98],[98,98,98,99,98],null,[7,92,1,1]],["made","98652",3.92,[98,98,98,98,98],[98,98,98,99,98],null,[3,95,1,1]],["made","98653",3.92,[98,98,98,98,98],[99,98,98,98,98],null,[9,90,1,1]],["made","98654",3.92,[98,98,97,98,97],[98,98,97,97,97],null,[67,32,1,1]],["made","98732",3.92,[97,97,98,98,98],[97,97,98,98,98],null,[7,80,12,1]],["made","98742",3.92,[97,97,97,98,98],[97,97,98,98,97],null,[13,74,12,1]],["made","98743",3.92,[98,97,98,98,97],[97,97,98,98,97],null,[40,58,2,1]],["made","98752",3.92,[97,97,98,98,98],[97,97,98,98,97],null,[35,60,5,1]],["made","98753",3.92,[97,97,97,97,97],[97,98,98,98,97],null,[43,55,2,1]],["made","98754",3.92,[97,97,97,96,96],[98,97,97,97,96],null,[95,3,1,1]],["made","98762",3.92,[97,97,97,97,96],[97,96,97,97,96],null,[70,16,14,1]],["made","98763",3.92,[97,96,96,97,97],[96,97,97,97,96],null,[70,28,1,1]],["made","98764",3.92,[97,96,96,95,96],[98,97,96,95,97],null,[96,1,2,1]],["keep2","32",110.72,[1,1,1,4,96],[0,1,1,5,96],null,null],["keep2","42",110.72,[0,1,1,2,74],[0,1,1,2,82],null,null],["keep3","432",71.35,[99,99,99,99,99],[99,99,99,99,99],null,null],["keep3","532",71.35,[99,99,99,99,99],[99,99,99,99,99],null,null],["keep3","542",71.35,[98,98,99,99,99],[98,99,99,99,99],null,null],["keep3","543",71.35,[2,3,36,97,98],[1,3,84,98,98],null,null],["keep4","5432",29.59,[100,100,100,100,100],[100,100,100,100,100],"T5432",[1,99,1,0]],["keep3","632",71.35,[98,98,99,99,99],[97,98,99,99,99],null,null],["keep3","642",71.35,[90,96,98,99,99],[13,96,99,99,99],null,null],["keep3","643",71.35,[1,2,5,94,98],[1,1,5,96,97],null,null],["keep4","6432",25.65,[100,100,100,100,99],[100,100,100,100,99],"T6432",[1,98,1,0]],["keep3","652",71.35,[8,90,97,99,99],[3,85,98,99,99],null,null],["keep3","653",71.35,[1,1,3,16,92],[0,1,2,31,91],null,null],["keep4","6532",25.65,[99,99,100,100,99],[100,100,100,100,99],"T6532",[1,98,1,0]],["keep4","6542",25.65,[99,99,99,100,99],[100,100,100,100,99],"T6542",[1,98,1,0]],["keep4","6543",29.58,[97,97,98,98,98],[97,97,98,98,98],"T6543",[2,92,5,1]],["keep2","72",110.72,[0,0,1,1,93],[0,0,1,1,95],null,null],["keep3","732",71.35,[99,99,99,100,100],[99,99,99,100,100],null,null],["keep3","742",71.35,[99,99,99,99,99],[99,99,99,99,99],null,null],["keep3","743",71.35,[7,67,96,98,99],[3,88,98,99,99],null,null],["keep4","7432",25.64,[100,100,100,100,100],[100,100,100,100,100],"T7432",[1,99,0,0]],["keep3","752",71.35,[99,99,99,99,99],[99,99,99,99,99],null,null],["keep3","753",71.35,[3,5,89,98,99],[1,4,96,98,99],null,null],["keep4","7532",25.64,[100,100,100,100,100],[100,100,100,100,100],"T7532",[1,99,0,0]],["keep3","754",71.35,[1,2,3,82,95],[1,1,3,92,96],null,null],["keep4","7542",25.64,[100,100,100,100,100],[100,100,100,100,100],"T7542",[1,99,0,0]],["keep4","7543",25.64,[99,99,99,99,99],[100,100,100,100,99],"T7543",[1,99,0,0]],["keep3","762",71.35,[98,98,99,99,99],[98,98,99,99,99],null,null],["keep3","763",71.35,[1,2,6,94,98],[1,1,7,97,99],null,null],["keep4","7632",25.64,[100,100,100,100,100],[100,100,100,100,100],"T7632",[1,99,0,0]],["keep3","764",71.35,[1,1,2,6,47],[0,1,2,11,47],null,null],["keep4","7642",25.64,[100,100,100,100,100],[100,100,100,100,100],"T7642",[1,99,0,0]],["keep4","7643",25.64,[99,99,99,99,99],[99,99,100,100,99],"T7643",[1,98,1,0]],["keep4","7652",25.64,[100,100,100,100,100],[100,100,100,100,100],"T7652",[1,99,0,0]],["keep4","7653",25.64,[99,99,99,99,99],[99,99,99,100,99],"T7653",[1,98,1,1]],["keep4","7654",29.56,[97,97,97,98,98],[97,97,98,98,98],"T7654",[1,98,1,1]],["keep3","832",71.35,[4,83,98,99,99],[1,3,97,99,99],null,null],["keep3","842",71.35,[2,12,97,99,99],[1,2,95,99,99],null,null],["keep3","843",71.35,[1,3,80,98,99],[1,1,22,98,99],null,null],["keep4","8432",25.62,[99,99,100,100,99],[100,100,100,100,100],"T8432",[1,98,1,0]],["keep3","852",71.35,[2,5,95,98,99],[1,2,88,98,99],null,null],["keep3","853",71.35,[1,2,12,96,99],[1,1,4,97,99],null,null],["keep4","8532",25.62,[99,99,100,100,99],[100,100,100,100,100],"T8532",[1,97,1,1]],["keep3","854",71.35,[1,1,2,20,97],[0,1,2,30,97],null,null],["keep4","8542",25.62,[99,99,100,100,99],[100,100,100,100,99],"T8542",[1,98,1,0]],["keep4","8543",25.62,[99,99,99,100,99],[100,100,100,100,100],"T8543",[1,98,1,0]],["keep3","862",71.35,[1,2,20,97,99],[1,1,3,97,99],null,null],["keep3","863",71.35,[1,1,4,94,99],[0,1,2,95,99],null,null],["keep4","8632",25.62,[99,99,99,100,99],[99,100,100,100,99],"T8632",[1,98,1,1]],["keep3","864",71.35,[1,1,2,5,96],[0,1,1,5,97],null,null],["keep4","8642",25.62,[99,99,99,100,99],[99,99,100,100,99],"T8642",[1,98,1,1]],["keep4","8643",25.62,[99,99,99,100,99],[99,99,100,100,99],"T8643",[1,98,1,1]],["keep3","865",71.35,[1,1,1,3,87],[0,0,1,3,92],null,null],["keep4","8652",25.62,[99,99,99,100,99],[99,99,100,100,99],"T8652",[1,97,1,1]],["keep4","8653",25.62,[99,99,99,100,99],[99,99,100,100,99],"T8653",[1,98,1,0]],["keep4","8654",25.62,[99,99,99,99,99],[99,99,99,99,99],"T8654",[1,98,1,1]],["keep3","872",71.35,[1,2,6,95,99],[0,1,2,95,99],null,null],["keep3","873",71.35,[1,1,3,51,98],[0,1,2,71,98],null,null],["keep4","8732",25.62,[99,99,99,99,99],[99,99,99,99,99],"T8732",[1,95,4,1]],["keep4","8742",25.62,[99,99,99,99,99],[99,99,99,100,99],"T8742",[1,93,6,1]],["keep4","8743",25.62,[99,99,99,99,99],[99,99,99,100,99],"T8743",[1,97,1,1]],["keep4","8752",25.62,[99,99,99,99,99],[99,99,99,99,99],"T8752",[1,95,3,1]],["keep4","8753",25.62,[99,99,99,99,99],[99,99,99,99,99],"T8753",[1,97,1,1]],["keep4","8754",25.62,[92,95,97,98,98],[93,96,97,99,98],"T8754",[2,95,2,1]],["keep4","8762",25.62,[98,98,99,99,98],[98,98,99,99,99],"T8762",[1,90,8,1]],["keep4","8763",25.62,[98,98,98,99,98],[97,97,99,99,99],"T8763",[1,97,2,1]],["keep4","8764",25.62,[18,85,94,96,98],[7,87,97,97,98],"T8764",[2,94,3,1]],["keep4","8765",29.55,[3,10,86,97,99],[1,4,88,97,99],"T8765",[5,90,3,1]],["keep3","932",71.35,[1,1,1,3,34],[0,1,1,4,25],null,null],["keep3","942",71.35,[1,1,1,3,6],[0,1,1,3,6],null,null],["keep4","9432",25.61,[97,96,97,98,98],[97,97,97,99,97],"T9432",[1,4,94,1]],["keep4","9532",25.61,[94,94,97,98,97],[94,96,97,97,98],"T9532",[2,6,91,1]],["keep4","9542",25.61,[93,88,95,97,97],[82,89,96,97,98],"T9542",[2,6,91,1]],["keep4","9543",25.61,[5,43,84,95,97],[2,4,81,96,97],"T9543",[2,92,5,1]],["keep4","9632",25.61,[81,82,94,97,97],[65,85,96,97,98],"T9632",[1,17,81,1]],["keep4","9642",25.61,[16,62,84,96,98],[7,77,90,97,96],"T9642",[1,31,67,1]],["keep4","9643",25.61,[3,9,79,94,97],[1,3,67,95,98],"T9643",[2,93,3,1]],["keep4","9652",25.61,[7,21,82,95,98],[3,12,82,97,98],"T9652",[1,49,48,1]],["keep4","9653",25.61,[2,5,79,93,99],[1,2,19,95,98],"T9653",[2,94,2,1]],["keep4","9654",25.61,[2,5,58,93,98],[1,2,7,95,99],"T9654",[2,96,2,1]],["keep3","972",71.35,[0,1,1,2,93],[0,0,1,2,94],null,null],["keep4","9732",25.61,[98,98,98,98,99],[99,99,99,99,99],"T9732",[1,2,97,1]],["keep4","9742",25.61,[97,97,97,98,98],[97,97,98,98,99],"T9742",[1,2,96,1]],["keep4","9743",25.61,[5,16,78,90,97],[3,12,85,94,97],"T9743",[2,14,83,1]],["keep4","9752",25.61,[95,96,96,98,99],[97,96,98,98,99],"T9752",[1,2,96,1]],["keep4","9753",25.61,[3,6,25,90,97],[2,4,71,94,98],"T9753",[2,50,47,1]],["keep4","9754",25.61,[3,4,32,89,98],[1,2,12,94,98],"T9754",[2,86,11,1]],["keep4","9762",25.61,[81,83,94,97,99],[75,91,96,97,99],"T9762",[1,2,96,1]],["keep4","9763",25.61,[3,5,54,92,98],[1,2,25,94,98],"T9763",[2,55,42,1]],["keep4","9764",25.61,[2,3,18,87,98],[1,1,4,93,99],"T9764",[2,92,4,1]],["keep4","9765",25.61,[2,3,5,57,97],[1,1,3,85,96],"T9765",[2,86,11,2]],["keep4","9832",25.61,[5,19,81,96,98],[2,5,81,97,99],"T9832",[3,6,89,3]],["keep4","9842",25.61,[4,12,77,93,98],[2,3,79,96,99],"T9842",[2,6,90,2]],["keep4","9843",25.61,[2,4,31,91,97],[1,2,10,92,97],"T9843",[3,8,88,2]],["keep4","9852",25.61,[3,6,55,94,98],[1,2,62,96,99],"T9852",[2,10,86,2]],["keep4","9853",25.61,[2,4,11,91,98],[1,3,8,94,97],"T9853",[2,9,87,1]],["keep4","9854",25.61,[2,4,6,80,97],[1,3,8,91,98],"T9854",[2,69,28,1]],["keep4","9862",25.61,[2,4,16,92,98],[1,2,7,94,97],"T9862",[2,19,78,2]],["keep4","9863",25.61,[2,4,10,86,98],[2,5,16,93,98],"T9863",[2,37,60,1]],["keep4","9864",25.61,[2,5,9,72,98],[2,3,11,84,98],"T9864",[3,78,18,1]],["keep4","9865",25.61,[2,3,6,24,96],[2,4,8,55,96],"T9865",[5,53,40,1]],["keep4","9872",25.61,[2,6,43,93,97],[1,4,32,94,98],"T9872",[3,72,20,5]],["keep4","9873",25.61,[2,6,15,87,97],[1,3,18,94,98],"T9873",[2,80,16,2]],["keep4","9874",25.61,[2,4,10,78,97],[1,3,14,90,97],"T9874",[3,93,3,1]],["keep4","9875",25.61,[2,3,11,21,95],[1,2,9,65,94],"T9875",[4,87,6,3]],["keep4","9876",25.61,[1,1,3,8,94],[1,1,2,18,94],null,[9,85,4,2]]],"rfi":{"oc":[19.3,22.6,29.5,39.9,50.5],"base":[18.4,21.5,28.4,40.1,49.2]}};
+const SEATS=['UTG','HJ','CO','BTN','SB'], SIZE=['3BB','3BB','2.5BB','2.5BB','3BB'];
+const CATS=[['made','パット','--c-made'],['d1','D1（8以下）','--c-d1'],['d9','9入り4枚：9を残してD1','--c-d9'],['d9b','9入り4枚：9を捨ててD2','--c-t'],['d2','D2','--c-d2'],['d3','D3以下','--c-d3']];
+const CN=Object.fromEntries(CATS.map(c=>[c[0],c]));
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let model='oc', tab='all';
+const rows=D.classes.map(([k,lab,pr,oc,base,note,fd])=>{
+  let cat;
+  if(k=='made'){ fd=fd||[100,0,0,0]; const a=[0,1,2].reduce((x,y)=>fd[y]>fd[x]?y:x,0); cat= a==0?'made': a==1?'d1':'d2'; }
+  else if(k=='keep4') cat= lab[0]=='9' ? ((fd&&fd[2]>fd[1])?'d9b':'d9') : 'd1';
+  else if(k=='keep3') cat='d2'; else cat='d3';
+  return {k,lab,pr,oc,base,cat,fd,note};
+});
+const f=r=>r[model];
+const fdText=p=>{ const n=['パット','1枚','2枚','3枚']; const o=[0,1,2,3].filter(i=>p[i]>=10).sort((a,b)=>p[b]-p[a]); return o.length==1&&p[o[0]]>=85? n[o[0]]+'交換'.replace('パット交換','パット') : o.map(i=>`${n[i]}${p[i]}%`).join('・'); };
+const start=r=>{ const v=f(r); for(let i=0;i<5;i++) if(v[i]>=50) return i; return -1; };
+function seats(){
+  const rfi=D.rfi[model];
+  $('seats').innerHTML=SEATS.map((s,i)=>{
+    const by=CATS.map(([c,,col])=>[col, rows.filter(r=>r.cat==c).reduce((t,r)=>t+r.pr*f(r)[i]/100,0)/100]);
+    return `<div class="seat"><div class="nm">${s}</div><div class="pct">${rfi[i].toFixed(1)}%</div><div class="sz">オープン ${SIZE[i]}</div><div class="mbar">${by.map(([col,v])=>`<i style="width:${v/rfi[i]*100}%;background:var(${col})"></i>`).join('')}</div></div>`; }).join('');
+  $('modelnote').textContent= model=='oc' ? '標準モデル：オープンへのコールドコールを認め、3人以上のポットはソルバーの交換方針とベットの価値で評価。実戦の基準にはこちらを推奨。' : '基本モデル：オープンへのコールは1人までの前提。オープンへのコールは1人までの前提（参考）。';
+}
+function chip(r,i){ const v=f(r)[i]; const col=CN[r.cat][2];
+  return `<span class="chip hand${v<75?' mix':''}" style="--c:var(${col})">${esc(r.lab)}${v<75?`<sub>${v}%</sub>`:''}</span>`; }
+function ladder(){
+  $('legend').innerHTML=CATS.map(([,n,col])=>`<span><span class="sw" style="--c:var(${col})"></span> ${n}</span>`).join('');
+  $('ladder').innerHTML=SEATS.map((s,i)=>{
+    const add=rows.filter(r=>start(r)==i);
+    const parts=[];
+    for(const c of ['made','d1','d9','d9b','d2','d3']){ const [,n,col]=CN[c];
+      let rs=add.filter(r=>r.cat==c); if(!rs.length) continue;
+      if(c=='t'){ rs.sort((a,b)=>f(b)[i]-f(a)[i]);
+        parts.push(`<details class="grp"><summary class="gl" style="cursor:pointer"><span class="sw" style="--c:var(${col})"></span>${n}：${rs.length}種（開く）</summary><div class="chips" style="margin-top:6px">${rs.map(r=>chip(r,i)).join('')}</div></details>`); continue; }
+      const all=rows.filter(r=>r.cat==c);
+      // 大きなグループは「すべて（例外あり）」で要約
+      if(c!='made' && rs.length>=12 && rs.length>=all.length*0.75){
+        const ex=all.filter(r=>start(r)!=i);
+        const exTxt=ex.length? `（${ex.map(r=>r.lab).join('・')} を除く）`:'';
+        const shown=rs.filter(r=>f(r)[i]<75);
+        parts.push(`<div class="grp"><div class="rule" style="--c:var(${col})"><b>${n}：すべて</b>${esc(exTxt)}</div>${shown.length?`<div class="chips">${shown.map(r=>chip(r,i)).join('')}</div>`:''}</div>`);
+      } else {
+        rs.sort((a,b)=>f(b)[i]-f(a)[i]);
+        parts.push(`<div class="grp"><div class="gl"><span class="sw" style="--c:var(${col})"></span>${n}</div><div class="chips">${rs.map(r=>chip(r,i)).join('')}</div></div>`);
+      }
+    }
+    const tot=D.rfi[model][i];
+    return `<div class="col"><h3>${i==0?'UTG':s+'で追加'}<small>計 ${tot.toFixed(1)}%</small></h3>${parts.join('')||'<span class="mute">追加なし</span>'}</div>`;
+  }).join('');
+}
+function table(){
+  $('tabs').innerHTML=[['all','すべて'],...CATS.map(c=>[c[0],c[1]])].map(([k,n])=>`<button data-t="${k}" aria-pressed="${k==tab}">${esc(n)}</button>`).join('');
+  const rs=rows.filter(r=>tab=='all'||r.cat==tab).slice().sort((a,b)=>(start(a)<0?9:start(a))-(start(b)<0?9:start(b)) || f(b).reduce((x,y)=>x+y,0)-f(a).reduce((x,y)=>x+y,0));
+  const cell=v=>{ const a=v>=90?1:v>=75?.75:v>=50?.5:v>=25?.28:v>=5?.12:0; return `<td style="background:color-mix(in srgb,var(--red) ${a*100}%,transparent);color:${a>=.5?'#fff':'inherit'}">${v}%</td>`; };
+  $('tbl').innerHTML=`<thead><tr><th>ハンド</th><th>区分</th><th>初回の交換</th>${SEATS.map(s=>`<th>${s}</th>`).join('')}</tr></thead><tbody>`+
+    rs.map(r=>`<tr><td class="h hand">${esc(r.lab)}</td><td style="text-align:left"><span class="sw" style="--c:var(${CN[r.cat][2]})"></span> ${esc(CN[r.cat][1])}</td><td class="mute" style="text-align:left">${r.fd?fdText(r.fd):'—'}${r.note?`<br><span style="font-size:12px">${esc(r.note)}を含む</span>`:''}</td>${f(r).map(cell).join('')}</tr>`).join('')+'</tbody>';
+}
+// ハンド検索
+const RM={2:2,3:3,4:4,5:5,6:6,7:7,8:8,9:9,T:10,J:11,Q:12,K:13,A:14};
+function look(){
+  const s=$('q').value.toUpperCase().replace(/10/g,'T').replace(/[^2-9TJQKASHDC♠♥♦♣]/g,'').replace(/♠/g,'S').replace(/♥/g,'H').replace(/♦/g,'D').replace(/♣/g,'C');
+  const cards=[]; let k=0;
+  for(let i=0;i<s.length;i++){ const r=RM[s[i]]; if(!r) continue; let su=(k++)%4; if('SHDC'.includes(s[i+1]||'')&&!(s[i+1]in RM)){ su='SHDC'.indexOf(s[i+1]); i++; } cards.push([r,su]); }
+  if(!$('q').value.trim()){ $('fres').innerHTML='5枚を入力すると、席ごとのオープン頻度を表示します。'; return; }
+  if(cards.length!=5){ $('fres').textContent='5枚のハンドとして読めません。'; return; }
+  const rs=cards.map(c=>c[0]), uniq=new Set(rs).size==5, fl=new Set(cards.map(c=>c[1])).size==1, st=uniq&&Math.max(...rs)-Math.min(...rs)==4;
+  let lab;
+  const madeT=uniq&&!fl&&!st&&Math.max(...rs)==10;
+  if(uniq&&!fl&&!st&&Math.max(...rs)<=9) lab=[...rs].sort((a,b)=>b-a).join('');
+  else if(madeT) lab=rs.filter(r=>r<10).sort((a,b)=>b-a).join('');
+  else { const lows=[...new Set(rs.filter(r=>r<=9))].sort((a,b)=>a-b).slice(0,4); lab=lows.sort((a,b)=>b-a).join(''); }
+  const r=rows.find(x=>x.lab===lab && (x.k=='made')==(uniq&&!fl&&!st&&Math.max(...rs)<=9));
+  if(!r){ $('fres').innerHTML=`<div><span class="hand">${esc(lab||'—')}</span>：どの席でもほぼオープンしない（5%未満）</div>`; return; }
+  $('fres').innerHTML=`<div style="margin-bottom:6px"><span class="hand" style="font-size:20px">${esc(r.lab)}</span> <span class="mute">${esc(CN[r.cat][1])}${r.fd?`（初回：${fdText(r.fd)}）`:''}${r.note?`・${esc(r.note)}を含む`:''}</span></div><div class="fres">${SEATS.map((s,i)=>`<div><span class="mute">${s}</span><b>${f(r)[i]}%</b></div>`).join('')}</div>`;
+}
+function render(){ seats(); ladder(); table(); look(); }
+$('m-oc').onclick=()=>{model='oc';$('m-oc').setAttribute('aria-pressed',true);$('m-base').setAttribute('aria-pressed',false);render();};
+$('m-base').onclick=()=>{model='base';$('m-base').setAttribute('aria-pressed',true);$('m-oc').setAttribute('aria-pressed',false);render();};
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('button'); if(b){tab=b.dataset.t; table();}});
+$('q').addEventListener('input',look);
+render();
+}
+</script>
+</body>
+</html>

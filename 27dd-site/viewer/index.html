@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>27DD ソルバー・ビューア</title>
+<meta name="claude:search" content="PL 2-7 Double Drawのヘッズアップ・ソルバー結果を閲覧するツール。交換とベットの手順をたどり、各局面でハンド区分ごとの行動頻度を帯グラフで確認し、特定のハンドを入力して戦略を調べられる。トランプの白地に黒と赤の配色のレンジビューア。">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 研究用の計器。静かで正確、数字が主役
+   IDEA: トランプの札とチップの配色で描くレンジ表(ソルバーの戦略表)
+   PICTURE: 行動の帯グラフが並ぶレンジ表そのもの
+   COLOUR and TYPE: 札の白地、墨、カードの赤を一点。Noto Sans JP、数字は等幅数字
+   LAYOUT: 上に手順の道筋、すぐ下に行動の帯、その下に区分別の表 */
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf7,#151514);--card:light-dark(#ffffff,#1e1e1c);--ink:light-dark(#141413,#f0eee8);--mute:light-dark(#66625a,#a7a298);--line:light-dark(#e2ded5,#34332f);--red:light-dark(#c8102e,#ff4d5e);--chip:light-dark(#f1eee7,#262523)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans JP",system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
+.band{padding:clamp(18px,3vw,40px) max(4vw,14px);max-width:1240px;margin:auto}
+h1{font-size:clamp(26px,4vw,40px);line-height:1.1;margin:0 0 6px;font-weight:700;text-wrap:balance}
+h2{font-size:20px;margin:0 0 10px}
+.modes{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.mode{border:1px solid var(--ink);background:transparent;border-radius:8px;padding:8px 14px;min-height:44px;cursor:pointer;font-weight:500}
+.mode[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
+[hidden]{display:none!important}
+.mute{color:var(--mute);font-size:14px}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+a{color:var(--red)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body><div style="position:sticky;top:0;z-index:999;background:#16213a;color:#fff;font:13px/1 'Noto Sans CJK JP','Hiragino Sans',sans-serif;padding:9px 16px;display:flex;gap:16px;align-items:center"><a href="../index.html" style="color:#fff;text-decoration:none;font-weight:700">← 27DD 戦略研究まとめ</a><a href="../guide/index.html" style="color:#c9d6ff;text-decoration:none">戦略ガイド</a><a href="../range/index.html" style="color:#c9d6ff;text-decoration:none">オープンレンジ表</a><a href="../viewer/index.html" style="color:#c9d6ff;text-decoration:none">ソルバー・ビューア</a></div>
+<header class="band" style="padding-bottom:6px">
+<h1>27DD ソルバー・ビューア</h1>
+<p class="mute" style="margin:0">PL 2-7 Double Draw、6-max、全員50BB、0.5/1BB、アンティなし。均衡の考え方に沿って計算した近似戦略で、<b>厳密な均衡ではない</b>。前提と検証は「モデル」を参照。</p>
+<nav class="modes" id="modes" aria-label="表示する部分">
+<button class="mode" data-m="pre2" aria-pressed="true">プリドロー：標準モデル</button>
+<button class="mode" data-m="pre" aria-pressed="false">プリドロー：基本モデル</button>
+<button class="mode" data-m="sra" aria-pressed="false">ポストドロー：シングルレイズ（IPがオープン）</button>
+<button class="mode" data-m="srb" aria-pressed="false">ポストドロー：シングルレイズ（OOPがオープン）</button>
+<button class="mode" data-m="3bp" aria-pressed="false">ポストドロー：3ベット</button>
+<button class="mode" data-m="info" aria-pressed="false">モデル</button>
+</nav>
+</header>
+
+<style>
+.path{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.crumb{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;min-height:40px;cursor:pointer;font-size:14px}
+.crumb.cur{background:var(--ink);color:var(--bg);border-color:var(--ink);cursor:default}
+.sep{color:var(--mute);font-size:13px}
+.head{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;margin:14px 0 4px}
+.who{font-size:24px;font-weight:700}
+.facts{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:var(--mute)}
+.facts b{color:var(--ink);font-weight:500}
+.acts{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin-top:12px}
+.act{display:grid;gap:4px;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 12px;min-height:64px;cursor:pointer}
+.act:hover{border-color:var(--ink)}
+.act[disabled]{cursor:default;opacity:.75}
+.act .top{display:flex;justify-content:space-between;gap:8px;font-weight:500}
+.act .pct{font-size:20px;font-weight:700}
+.act .sub{font-size:12px;color:var(--mute)}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:0}
+.bar{display:flex;height:12px;border-radius:3px;overflow:hidden;background:var(--chip)}
+.bar i{display:block;height:100%}
+</style>
+<section class="band" id="info" hidden></section>
+<section class="band" id="rfi-band" hidden style="padding-bottom:0"><h2>席別のオープン率（全員降りて回ってきたとき）</h2><div class="scroll"><table id="rfi"></table></div></section>
+<section class="band" style="padding-top:8px" id="main-band">
+<nav class="path" id="path" aria-label="手順"></nav>
+<div class="head"><div class="who" id="who">読み込み中…</div><div class="facts" id="facts"></div></div>
+<div class="bar" id="mainbar" style="height:22px;margin-top:8px"></div>
+<div class="acts" id="acts"></div>
+<p class="mute" id="status" style="margin:10px 0 0"></p>
+</section>
+
+<style>
+.look{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:16px;align-items:start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.look input{width:100%;font-size:18px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:46px;letter-spacing:.04em}
+.res .lab{font-size:18px;font-weight:700}
+.res .row{display:grid;grid-template-columns:110px minmax(0,1fr) 84px;gap:8px;align-items:center;font-size:14px;margin-top:6px}
+@media(max-width:600px){.look{grid-template-columns:1fr}}
+</style>
+<section class="band" style="padding-top:0" id="look-band">
+<div class="look">
+<div><label for="hand" style="font-weight:500">ハンドを調べる</label>
+<input id="hand" placeholder="例 97432、9732K、9s7s4d3c2h" autocomplete="off" spellcheck="false">
+<p class="mute" style="margin:6px 0 0">スート省略時はフラッシュなしとして扱う。T・J・Q・K・Aは英字で。</p></div>
+<div class="res" id="res"><span class="mute">この局面での、そのハンドの区分と行動頻度を表示します。</span></div>
+</div>
+</section>
+
+<style>
+.tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;min-height:38px;cursor:pointer;font-size:14px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;font-size:14px;vertical-align:middle}
+th{font-weight:500;color:var(--mute);background:var(--chip)}
+td.n{text-align:right;white-space:nowrap}
+tr.hit td{background:light-dark(#fde8eb,#3a1c20)}
+.hand{font-weight:700;letter-spacing:.03em;white-space:nowrap}
+.tag{font-weight:400;color:var(--mute);font-size:13px}
+.sel{font:inherit;font-size:15px;min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);margin:8px 0}
+.scroll{overflow-x:auto}
+.more{margin-top:10px}
+@media(max-width:600px){td,th{padding:6px}.hidem{display:none}}
+</style>
+<section class="band" style="padding-top:0" id="tab-band">
+<h2>区分別の集計</h2>
+<div class="scroll"><table id="sum"></table></div>
+<h2 style="margin-top:26px">ハンド区分ごとの戦略</h2>
+<div class="tools" id="cats"></div>
+<div class="tools"><label class="mute" for="fact">行動で絞り込み</label>
+<select id="fact" class="sel"><option value="">なし</option></select>
+<select id="fmin" class="sel" aria-label="頻度の下限"><option value="0.01">1%以上</option><option value="0.25">25%以上</option><option value="0.5" selected>50%以上</option><option value="0.75">75%以上</option><option value="0.95">95%以上</option><option value="top">最も多い行動</option></select>
+<span class="mute" id="fcount"></span></div>
+<div class="tools"><span class="mute">並べ方</span>
+<button class="chip" id="s-str" aria-pressed="true">強さ順</button>
+<button class="chip" id="s-share" aria-pressed="false">範囲内の比率順</button>
+<button class="chip" id="s-ev" aria-pressed="false">EV順</button></div>
+<div class="legend" id="legend"></div>
+<p class="mute" id="evnote" style="margin:0 0 8px"></p>
+<div class="scroll"><table id="grid"></table></div>
+<button class="chip more" id="more" hidden>さらに表示</button>
+<p class="mute" style="margin-top:18px" id="foot">範囲内の比率は、この局面に到達した手番側の手のうち、その区分が占める割合。手の区分は、交換前と第1ラウンドでは「T以下の異なるランク」と付帯情報（ペア、最高位のJ・Q・K/A、ストレートかフラッシュ）、最終ラウンドでは強さ138区分。到達頻度が手番側の0.01%未満の局面は省略している。</p>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const RN=r=>r==10?'T':r==11?'J':r==12?'Q':r==13?'K':r==14?'A':String(r);
+const SEAT=['UTG','HJ','CO','BTN','SB','BB'];
+const JA={D0:'パット',D1:'1枚交換',D2:'2枚交換',D3:'3枚交換',x:'チェック',b33:'1/3ポット',b50:'1/2ポット',b67:'2/3ポット',b100:'ポット',f:'フォールド',c:'コール',r:'レイズ',o:'オープン',a:'オールイン'};
+const COL={D0:'light-dark(#1d1d1f,#e9e6df)',D1:'#c8102e',D2:'#e8703c',D3:'#efb63a',x:'light-dark(#c9c4b9,#5e5a53)',b33:'#f3a3a8',b50:'#e8676b',b67:'#cf3442',b100:'#8c0e1e',f:'#6f93bb',c:'#2f7f7a',r:'#c8102e',o:'#c8102e',a:'#5a2a7d'};
+const cmpKey=(a,b)=>{for(let i=0;i<Math.max(a.length,b.length);i++){const d=(a[i]??0)-(b[i]??0); if(d) return d;} return 0;};
+const IDX126=[]; for(let m=0;m<512;m++){let c=0;for(let b=0;b<9;b++)if(m>>b&1)c++; if(c==5) IDX126.push(m);}
+const IDX8=[]; for(let m=0;m<256;m++){let c=0;for(let b=0;b<8;b++)if(m>>b&1)c++; if(c<=4) IDX8.push(m);}
+const ranksOf=(m,n=9)=>{const r=[];for(let b=n-1;b>=0;b--) if(m>>b&1) r.push(b+2); return r;};
+
+// ---- ハンド入力 ----
+const RMAP={2:2,3:3,4:4,5:5,6:6,7:7,8:8,9:9,T:10,J:11,Q:12,K:13,A:14};
+function parseHand(s){
+  s=s.toUpperCase().replace(/10/g,'T').replace(/[\s,\-]/g,'').replace(/♠/g,'S').replace(/♥/g,'H').replace(/♦/g,'D').replace(/♣/g,'C');
+  const out=[]; let i=0,k=0;
+  while(i<s.length){ const r=RMAP[s[i]]; if(!r) return null; i++; let su;
+    if(i<s.length && 'SHDC'.includes(s[i])){ su='SHDC'.indexOf(s[i]); i++; } else su=(k++)%4;
+    out.push([r,su]); }
+  if(out.length!=5) return null;
+  if(new Set(out.map(c=>c[0]*4+c[1])).size!=5) return null;
+  return out;
+}
+const isFlush=c=>new Set(c.map(x=>x[1])).size==1;
+function cat0(cards){ const rs=cards.map(c=>c[0]); if(new Set(rs).size<5||isFlush(cards)) return false; return Math.max(...rs)-Math.min(...rs)!=4; }
+function bucketPre(cards){
+  const cnt={}; for(const [r] of cards) cnt[r]=(cnt[r]||0)+1;
+  let m=0,n=0; for(let r=2;r<=10;r++) if(cnt[r]){ m|=1<<(r-2); n++; }
+  let t; if(n==5) t= cat0(cards)?0:1;
+  else if(Object.values(cnt).some(v=>v>=2)) t=2;
+  else { const hi=Math.max(...cards.map(c=>c[0]).filter(r=>r>=11)); t= hi==11?3:hi==12?4:5; }
+  return m*6+t;
+}
+function bucketRiv(cards){
+  const rs=cards.map(c=>c[0]); const cnt={}; for(const r of rs) cnt[r]=(cnt[r]||0)+1;
+  const u=Object.keys(cnt).length, fl=isFlush(cards), st=u==5&&Math.max(...rs)-Math.min(...rs)==4;
+  if(u==5&&!fl&&!st){ const r=[...rs].sort((a,b)=>b-a);
+    if(r[0]<=10){ let m=0; for(const x of r) m|=1<<(x-2); return IDX126.indexOf(m); }
+    if(r[0]==11) return 126+(r[1]<=8?0:r[1]==9?1:2);
+    if(r[0]==12) return 129+(r[1]<=9?0:r[1]==10?1:2);
+    if(r[0]==13) return 132+(r[1]<=10?0:1); return 134; }
+  const v=Object.values(cnt).sort((a,b)=>b-a);
+  if(v[0]==2&&v[1]==1&&!fl&&!st){ const pr=+Object.keys(cnt).find(k=>cnt[k]==2); return pr<=7?135:136; }
+  return 137;
+}
+function pclass(cards){
+  const rs=cards.map(c=>c[0]);
+  if(Math.max(...rs)<=10 && cat0(cards)){ let m=0; for(const r of rs) m|=1<<(r-2); return IDX126.indexOf(m); }
+  let m=0,n=0; for(let r=2;r<=9&&n<4;r++) if(rs.includes(r)){ m|=1<<(r-2); n++; }
+  return 126+IDX8.indexOf(m);
+}
+
+// ---- 区分の表記 ----
+const TAGS=['','（ストレート/フラッシュ）','＋ペア','＋J','＋Q','＋K/A'];
+function preInfo(b){
+  const m=Math.floor(b/6), t=b%6, r=ranksOf(m), s=r.map(RN).join('');
+  let c; if(t==0) c= r[0]<=9?'完成9以下':'完成T'; else if(t==1) c='ストレート・フラッシュ';
+  else if(r.length==4) c='4枚残せる'; else if(r.length==3) c='3枚残せる'; else c='2枚以下';
+  const key=[t==0?0:t==1?2:1, t==0?0:-r.length, ...r, 0,0,0,0,0].slice(0,7); key.push(t);
+  return {lab:(s||'なし')+TAGS[t], cat:c, key};
+}
+const RIVX=['J-8以下','J-9','J-T','Q-9以下','Q-T','Q-J','K-T以下','K-J/Q','Aハイ','ペア（7以下）','ペア（8以上）','ツーペア以上・ストレート・フラッシュ'];
+function rivInfo(b){
+  if(b<126){ const r=ranksOf(IDX126[b]); const c=r[0]<=7?'7ロー':r[0]==8?'8ロー':r[0]==9?'9ロー':'Tロー'; return {lab:r.map(RN).join(''), cat:c, key:[0,...r]}; }
+  const c= b<=128?'J':b<=131?'Q':b<=134?'K・A':b<=136?'ペア':'それ以下';
+  return {lab:RIVX[b-126], cat:c, key:[1,b]};
+}
+function pfInfo(c){
+  if(c<126){ const r=ranksOf(IDX126[c]); return {lab:r.map(RN).join('')+'（完成）', cat:'完成'+RN(r[0]), key:[0,...r]}; }
+  const r=ranksOf(IDX8[c-126],8);
+  const cat= r.length==4?(r[0]<=8?'D1 8以下':'D1 9入り'):r.length==3?'D2':'D3以下';
+  return {lab:(r.join('')||'なし')+(r.length==4?' ＋1枚':r.length==3?' ＋2枚':' ＋3枚以上'), cat, key:[1,-r.length,...r]};
+}
+
+// ---- データ読み込み ----
+async function fetchJSON(url,onp){
+  const res=await fetch(url); if(!res.ok) throw new Error(url+' '+res.status);
+  const rd=res.body.getReader(); const parts=[]; let got=0;
+  for(;;){ const {done,value}=await rd.read(); if(done) break; parts.push(value); got+=value.length; onp&&onp(got); }
+  const buf=new Uint8Array(got); let o=0; for(const p of parts){ buf.set(p,o); o+=p.length; }
+  return JSON.parse(new TextDecoder().decode(buf));
+}
+
+// ---- ポストドロー ----
+function postGame(key,dir,pot0,stack,title){
+  const G={key,cats:null,BY:new Map(),PATH:new Map(),cache:new Map(),loaded:false};
+  G.load=async()=>{ const t=await fetchJSON(dir+'tree.json',n=>{$('who').textContent=`局面の一覧を読み込み中… ${(n/1e6).toFixed(1)} MB`;});
+    for(const n of t){ G.BY.set(n.id,n); G.PATH.set(n.p,n.id); } G.root=t[0].id; G.loaded=true; };
+  G.rows=async n=>{ if(!G.cache.has(n.g)){ $('status').textContent='局面データを読み込み中…';
+      G.cache.set(n.g, await fetchJSON(dir+'g_'+n.g+'.json',x=>{$('status').textContent=`局面データを読み込み中… ${(x/1e6).toFixed(1)} MB`;})); }
+    if(!n._rows){ const bin=atob(G.cache.get(n.g)[n.id]||''), na=n.a.length, step=3+na+(n.e?2*na:0), rows=[]; let tot=0;
+      for(let o=0;o+step<=bin.length;o+=step){ const b=bin.charCodeAt(o)|bin.charCodeAt(o+1)<<8, q=bin.charCodeAt(o+2), w=Math.pow(10,q*6/255-6); tot+=w;
+        const p=[]; for(let a=0;a<na;a++) p.push(bin.charCodeAt(o+3+a)/200); const ps=p.reduce((x,y)=>x+y,0)||1;
+        let e=null; if(n.e){ e=[]; for(let a=0;a<na;a++){ let v=bin.charCodeAt(o+3+na+2*a)|bin.charCodeAt(o+4+na+2*a)<<8; if(v>=32768) v-=65536; e.push(v==-32768?null:v/100); } if(e.some(x=>x==null)) e=null; }
+        rows.push({b,w,p:p.map(x=>x/ps),e,...(n.riv?rivInfo(b):preInfo(b))}); }
+      rows.forEach(r=>r.w/=tot||1); n._rows=rows; }
+    return n._rows; };
+  G.toks=n=>n.p.trim()?n.p.trim().split(' '):[];
+  G.prefix=(toks,i)=>toks.slice(0,i+1).join(' ')+' ';
+  G.tok=t=>{ if(t=='|') return '→ 第2交換'; const m=t.match(/^([OI])(\d)$/); if(m) return (m[1]=='O'?'OOP ':'IP ')+(m[2]=='0'?'パット':m[2]+'枚');
+    return {x:'チェック',c:'コール',f:'フォールド',r:'レイズ',b33:'ベット1/3',b50:'ベット1/2',b67:'ベット2/3',b100:'ベットポット'}[t]||t; };
+  G.title=n=>`${n.t==1?`第${n.r}交換`:(n.r==1?'第1ベットラウンド':'最終ベットラウンド')}・${n.pl==0?'OOP':'IP'}`;
+  G.facts=n=>{ const pot=pot0+n.c[0]+n.c[1]; return `<span>ポット <b>${pot.toFixed(1)}BB</b></span><span>この回の投入 OOP <b>${n.c[0].toFixed(1)}</b> / IP <b>${n.c[1].toFixed(1)}</b></span><span>残り <b>${(stack-Math.max(n.c[0],n.c[1])).toFixed(1)}BB</b></span><span>到達率（手番側） <b>${(n.w*100).toFixed(n.w<0.01?3:1)}%</b></span>`; };
+  G.amounts=n=>{ const pot=pot0+n.c[0]+n.c[1], mine=n.c[n.pl], opp=n.c[1-n.pl], tc=opp-mine;
+    return n.a.map(a=>{ if(a[0]=='b'){ const f={b33:1/3,b50:.5,b67:2/3,b100:1}[a]; return Math.min(f*pot,stack-mine); } if(a=='c') return tc; if(a=='r') return Math.min(tc+pot+tc,stack-mine); return 0; }); };
+  G.kid=(n,i)=>{ const k=n.k[i]; if(k[0]=='fold') return [-1,'ここで終了（フォールド）']; if(k[0]=='sd') return [-1,'ショーダウン']; if(k[1]==-2) return [-1,'到達が少なく省略']; return [k[1],'次の局面へ']; };
+  G.catsOf=n=>n.riv?['全部','7ロー','8ロー','9ロー','Tロー','J','Q','K・A','ペア','それ以下']:['全部','完成9以下','完成T','4枚残せる','3枚残せる','2枚以下','ストレート・フラッシュ'];
+  G.bucket=(n,c)=>n.riv?bucketRiv(c):bucketPre(c);
+  G.evNote='EVは交換開始時を基準にした損益（BB、ポットを等分した状態を0とする）。サンプルが少ない区分は空欄。';
+  G.info=(n,b)=>n.riv?rivInfo(b):preInfo(b);
+  G.foot='範囲内の比率は、この局面に到達した手番側の手のうち、その区分が占める割合。交換前と第1ラウンドの区分は「T以下の異なるランク」と付帯情報（ペア、最高位のJ・Q・K/A、ストレートかフラッシュ）、最終ラウンドは強さ138区分。到達頻度が手番側の0.01%未満の局面は省略。'+title;
+  return G;
+}
+
+// ---- プリドロー ----
+const SN={U:0,H:1,C:2,B:3,S:4,Bb:5};
+const OPEN=[3,3,2.5,2.5,3,0];
+function makePre(key,url,note){
+const PG={key,pre:true,BY:new Map(),PATH:new Map(),loaded:false};
+PG.load=async()=>{ const d=await fetchJSON(url,n=>{$('who').textContent=`プリドローを読み込み中… ${(n/1e6).toFixed(1)} MB`;});
+  for(const n of d.nodes){ PG.BY.set(n.id,n); PG.PATH.set(n.p,n.id); } PG.root=d.nodes[0].id; PG.meta=d.meta; PG.loaded=true; };
+PG.rows=async n=>{ if(!n._rows){ let tot=0; const na=n.a.length; const rows=n.r.map(x=>{ const [c,w]=x, p=x.slice(2,2+na).map(v=>v/1000), cnt=x[2+na]||0, e=cnt>=PG.minN?x.slice(3+na,3+2*na).map(v=>v/100):null; tot+=w; return {b:c,w,p,e,...pfInfo(c)}; }); rows.forEach(r=>r.w/=tot||1); n._rows=rows; } return n._rows; };
+PG.minN=200; PG.evNote='EVはハンド開始時からの損益（BB）。投入済みのブラインドを含む。';
+PG.toks=n=>n.p.trim()?n.p.trim().split(' '):[];
+PG.prefix=(toks,i)=>toks.slice(0,i+1).join(' ')+' ';
+PG.tok=t=>{ const [s,a]=t.split(':'); return SEAT[SN[s]]+' '+({f:'フォールド',c:'コール',o:'オープン',r:'3ベット',a:'オールイン'}[a]||a); };
+PG.title=n=>`${SEAT[n.actor]}の手番`;
+PG.facts=n=>{ const pot=n.inv.reduce((a,b)=>a+b,0), bet=Math.max(...n.inv), tc=bet-n.inv[n.actor];
+  return `<span>ポット <b>${pot.toFixed(1)}BB</b></span><span>コール額 <b>${tc.toFixed(1)}BB</b></span><span>自分の投入 <b>${n.inv[n.actor].toFixed(1)}BB</b></span><span>到達率（この席の配牌の） <b>${(n.w*100).toFixed(n.w<0.01?3:1)}%</b></span>`; };
+PG.amounts=n=>{ const pot=n.inv.reduce((a,b)=>a+b,0), bet=Math.max(...n.inv), me=n.inv[n.actor], tc=bet-me;
+  return n.a.map(a=> a=='c'?tc : a=='o'?OPEN[n.actor]-me : a=='r'?Math.min(bet+pot+tc,50)-me : a=='a'?50-me : 0); };
+PG.kid=(n,i)=>{ const k=n.k[i]; if(k>=0) return [k,'次の手番へ']; return [-1, n.a[i]=='f'?'ここで降りる':'ここで決着（交換へ、または全員降り）']; };
+PG.catsOf=()=>['全部','完成7','完成8','完成9','完成T','D1 8以下','D1 9入り','D2','D3以下'];
+PG.bucket=(n,c)=>pclass(c);
+PG.info=(n,b)=>pfInfo(b);
+PG.foot=note+'範囲内の比率は、この手番に到達した時点でこの席が持っている手のうち、その区分が占める割合。配牌は289区分：T以下の完成役は5枚の組で区別、それ以外は9以下の異なるランクを低い順に最大4つ残した形で区別（ペアやT以上の高いカードは区別しない）。3ベット以降は「3ベット」がポットサイズ、その次が「オールイン」。';
+return PG;}
+const PG=makePre('pre','data/pre/pf.json','【基本モデル（参考）】オープンへのコールは1人まで（交換は常にヘッズアップ）。');
+const PG2=makePre('pre2','data/pre_v1/pf.json','【標準モデル】オープンには何人でもコール可。3人以上で交換に進んだ場合は、ソルバーの交換方針で引き合った勝率に、2人のポストドローから求めたベットの価値を人数で割り引いて加えて評価（2026-12-13更新）。');
+const GAMES={pre:PG, pre2:PG2, sra:postGame('sra','data/sra/',6,47,' シングルレイズポット（ポット6BB、残り47BB）のうち、IPがオープンしOOPがコールした場合の解（例：BTNのオープンにBBがコール）。'), srb:postGame('srb','data/srb/',6,47,' シングルレイズポット（ポット6BB、残り47BB）のうち、OOPがオープンしIPがコールした場合の解（例：UTGのオープンにBTNがコール、SBのオープンにBBがコール）。'), '3bp':postGame('3bp','data/3bp/',22,39.5,' 3ベットポット（ポット22BB、残り39.5BB）の解。')};
+let G=PG, cur=null, cat='全部', sortBy='str', limit=150, fAct='';
+
+async function show(id){
+  const n=G.BY.get(id); if(!n) return; cur=id; limit=150;
+  const h='#'+G.key+'-'+id; if(location.hash!==h){ try{ history.replaceState(null,'',h);}catch(e){} }
+  const toks=G.toks(n); const cr=[`<button class="crumb${toks.length?'':' cur'}" data-p="">開始</button>`];
+  toks.forEach((t,i)=>{ const pre=G.prefix(toks,i); const target=G.PATH.get(pre); const last=i==toks.length-1;
+    cr.push(`<span class="sep">›</span><button class="crumb${last?' cur':''}" data-p="${esc(pre)}"${target==null&&!last?' disabled':''}>${esc(G.tok(t))}</button>`); });
+  $('path').innerHTML=cr.join(''); $('who').textContent=G.title(n); $('facts').innerHTML=G.facts(n); $('status').textContent='';
+  const rows=await G.rows(n); if(cur!==id) return;
+  const lab=a=>(G.pre&&a=='r')?'3ベット':(JA[a]||a);
+  const tot=n.a.map((_,a)=>rows.reduce((s,r)=>s+r.w*r.p[a],0));
+  $('mainbar').innerHTML=n.a.map((a,i)=>`<i style="width:${tot[i]*100}%;background:${COL[a]}" title="${esc(lab(a))} ${(tot[i]*100).toFixed(1)}%"></i>`).join('');
+  const amt=G.amounts(n);
+  $('acts').innerHTML=n.a.map((a,i)=>{ const [k,sub0]=G.kid(n,i); let sub=sub0; if(amt[i]>0) sub=`${amt[i].toFixed(1)}BB ・ `+sub;
+    return `<button class="act" data-k="${k>=0?k:''}"${k>=0?'':' disabled'}><span class="top"><span><span class="sw" style="background:${COL[a]}"></span>${esc(lab(a))}</span><span class="pct">${(tot[i]*100).toFixed(1)}%</span></span><span class="sub">${esc(sub)}</span></button>`; }).join('');
+  $('legend').innerHTML=n.a.map(a=>`<span><span class="sw" style="background:${COL[a]}"></span>${esc(lab(a))}</span>`).join('');
+  const cats=G.catsOf(n); if(!cats.includes(cat)) cat='全部';
+  if(fAct && !n.a.includes(fAct)) fAct='';
+  $('fact').innerHTML='<option value="">なし</option>'+n.a.map(a=>`<option value="${esc(a)}"${a==fAct?' selected':''}>${esc(lab(a))}</option>`).join('');
+  $('cats').innerHTML=cats.map(c=>`<button class="chip" data-c="${esc(c)}" aria-pressed="${c==cat}">${esc(c)}</button>`).join('');
+  const agg=cats.slice(1).map(c=>{ const rs=rows.filter(r=>r.cat==c); const w=rs.reduce((s,r)=>s+r.w,0); return {c,w,p:n.a.map((_,a)=>w?rs.reduce((s,r)=>s+r.w*r.p[a],0)/w:0)}; }).filter(x=>x.w>0);
+  $('sum').innerHTML=`<thead><tr><th>区分</th><th class="n">比率</th>${n.a.map(a=>`<th class="n">${esc(lab(a))}</th>`).join('')}</tr></thead><tbody>`+
+    agg.map(x=>`<tr><td>${esc(x.c)}</td><td class="n">${(x.w*100).toFixed(1)}%</td>${x.p.map(v=>`<td class="n">${(v*100).toFixed(1)}%</td>`).join('')}</tr>`).join('')+
+    `<tr><td><b>全体</b></td><td class="n">100%</td>${tot.map(v=>`<td class="n"><b>${(v*100).toFixed(1)}%</b></td>`).join('')}</tr></tbody>`;
+  $('foot').textContent=G.foot;
+  drawGrid(); lookup();
+}
+function handBucket(){ const n=G.BY.get(cur); const c=parseHand($('hand').value||''); return (c&&n)?G.bucket(n,c):null; }
+const evOf=r=>r.e?r.e.reduce((t,v,i)=>t+v*r.p[i],0):null;
+const fmtEV=v=>v==null?'—':(v>=0?'+':'−')+Math.abs(v).toFixed(2);
+function drawGrid(){
+  const n=G.BY.get(cur); if(!n) return; const rows=n._rows||[]; const lab=a=>(G.pre&&a=='r')?'3ベット':(JA[a]||a);
+  const ai=fAct===''?-1:n.a.indexOf(fAct); const fm=$('fmin').value;
+  let rs=rows.filter(r=>cat=='全部'||r.cat==cat);
+  if(ai>=0) rs=rs.filter(r=> fm=='top' ? r.p[ai]>=Math.max(...r.p)-1e-9 : r.p[ai]>=+fm);
+  const wsum=rs.reduce((t,r)=>t+r.w,0);
+  $('fcount').textContent= ai>=0||cat!='全部' ? `${rs.length}区分（範囲の${(wsum*100).toFixed(1)}%）` : '';
+  const key= sortBy=='ev' ? (ai>=0 ? r=>r.e?r.e[ai]:-1e9 : r=>evOf(r)??-1e9) : null;
+  rs.sort(sortBy=='str'?(a,b)=>cmpKey(a.key,b.key): sortBy=='share'?(a,b)=>b.w-a.w : (a,b)=>key(b)-key(a));
+  const hb=handBucket(), shown=rs.slice(0,limit), hasEV=rows.some(r=>r.e);
+  $('grid').innerHTML=`<thead><tr><th>ハンド区分</th><th class="n">比率</th><th style="width:40%">行動</th>${hasEV?`<th class="n">EV</th>`:''}${hasEV&&ai>=0?`<th class="n">${esc(lab(n.a[ai]))}のEV</th>`:''}<th class="hidem">主な行動</th></tr></thead><tbody>`+
+    shown.map(r=>{ const top=r.p.map((v,i)=>[v,i]).sort((a,b)=>b[0]-a[0]).slice(0,2).filter(x=>x[0]>=0.05);
+      return `<tr${r.b===hb?' class="hit"':''}><td><span class="hand">${esc(r.lab)}</span></td><td class="n">${(r.w*100).toFixed(r.w<0.001?3:2)}%</td><td><div class="bar">${r.p.map((v,i)=>`<i style="width:${v*100}%;background:${COL[n.a[i]]}"></i>`).join('')}</div></td>${hasEV?`<td class="n">${fmtEV(evOf(r))}</td>`:''}${hasEV&&ai>=0?`<td class="n">${fmtEV(r.e?r.e[ai]:null)}</td>`:''}<td class="hidem mute">${top.map(([v,i])=>`${esc(lab(n.a[i]))} ${(v*100).toFixed(0)}%`).join('、')}</td></tr>`; }).join('')+'</tbody>';
+  $('more').hidden=rs.length<=limit; $('more').textContent=`さらに表示（残り ${rs.length-limit}）`;
+  $('evnote').textContent= hasEV? G.evNote : 'この局面にはEVのデータがありません。';
+}
+function lookup(){
+  const n=G.BY.get(cur); const v=$('hand').value.trim(); const box=$('res'); if(!n) return; const lab=a=>(G.pre&&a=='r')?'3ベット':(JA[a]||a);
+  if(!v){ box.innerHTML='<span class="mute">この局面での、そのハンドの区分と行動頻度を表示します。</span>'; return; }
+  const c=parseHand(v); if(!c){ box.innerHTML='<span class="mute">5枚のハンドとして読めません。例：97432、9s7s4d3c2h</span>'; return; }
+  const b=G.bucket(n,c), info=G.info(n,b), r=(n._rows||[]).find(x=>x.b===b);
+  let h=`<div class="lab">${esc(info.lab)} <span class="tag">${esc(info.cat)}</span></div>`;
+  if(!r) h+='<p class="mute" style="margin:6px 0 0">この局面では、この区分の手はほとんど到達しません（記録なし）。</p>';
+  else h+=`<p class="mute" style="margin:2px 0 4px">範囲内の比率 ${(r.w*100).toFixed(r.w<0.001?3:2)}%</p>`+n.a.map((a,i)=>`<div class="row"><span><span class="sw" style="background:${COL[a]}"></span>${esc(lab(a))}</span><div class="bar"><i style="width:${r.p[i]*100}%;background:${COL[a]}"></i></div><span style="text-align:right">${(r.p[i]*100).toFixed(1)}%${r.e?`<br><span class="mute">EV ${fmtEV(r.e[i])}</span>`:''}</span></div>`).join('');
+  box.innerHTML=h;
+}
+async function rfiTable(PG){
+  const seats=[0,1,2,3,4]; const rows=[];
+  for(const s of seats){ let p=''; for(let q=0;q<s;q++) p+=['U','H','C','B','S'][q]+':f '; const id=PG.PATH.get(p); if(id==null) continue;
+    const n=PG.BY.get(id), rs=await PG.rows(n), oi=n.a.indexOf('o');
+    const cats=PG.catsOf().slice(1), open=rs.reduce((t,r)=>t+r.w*r.p[oi],0);
+    rows.push({s,id,open,by:cats.map(c=>rs.filter(r=>r.cat==c).reduce((t,r)=>t+r.w*r.p[oi],0))}); }
+  const cats=PG.catsOf().slice(1);
+  $('rfi').innerHTML=`<thead><tr><th>席</th><th class="n">オープン率</th>${cats.map(c=>`<th class="n hidem">${esc(c)}</th>`).join('')}</tr></thead><tbody>`+
+    rows.map(r=>`<tr><td><a href="#${PG.key}-${r.id}">${SEAT[r.s]}</a></td><td class="n"><b>${(r.open*100).toFixed(1)}%</b></td>${r.by.map(v=>`<td class="n hidem">${(v*100).toFixed(1)}%</td>`).join('')}</tr>`).join('')+'</tbody>'+
+    `<caption class="mute" style="caption-side:bottom;text-align:left;padding-top:6px">区分の列は、その席の全配牌に対する「その区分でオープンする」割合。合計がオープン率。</caption>`;
+}
+async function setMode(m,id){
+  for(const b of $('modes').children) b.setAttribute('aria-pressed',b.dataset.m===m);
+  const info=m=='info'; $('info').hidden=!info; for(const x of ['main-band','look-band','tab-band']) $(x).hidden=info;
+  $('rfi-band').hidden=!(m=='pre'||m=='pre2'); if(info){ try{ history.replaceState(null,'','#model'); }catch(e){} return; }
+  G=GAMES[m]; cat='全部';
+  if(!G.loaded){ try{ await G.load(); }catch(e){ $('who').textContent='データを読み込めませんでした'; $('status').textContent=String(e.message||e); return; } }
+  if(G.pre) rfiTable(G);
+  show(id!=null&&G.BY.has(id)?id:G.root);
+}
+$('modes').addEventListener('click',e=>{ const b=e.target.closest('.mode'); if(b) setMode(b.dataset.m); });
+$('acts').addEventListener('click',e=>{ const b=e.target.closest('.act'); if(b&&b.dataset.k!=='') show(+b.dataset.k); });
+$('path').addEventListener('click',e=>{ const b=e.target.closest('.crumb'); if(!b||b.disabled) return; const id=G.PATH.get(b.dataset.p); if(id!=null) show(id); });
+$('cats').addEventListener('click',e=>{ const b=e.target.closest('.chip'); if(!b) return; cat=b.dataset.c; limit=150; for(const x of $('cats').children) x.setAttribute('aria-pressed',x===b); drawGrid(); });
+for(const [id,k] of [['s-str','str'],['s-share','share'],['s-ev','ev']]) $(id).onclick=()=>{ sortBy=k; for(const x of ['s-str','s-share','s-ev']) $(x).setAttribute('aria-pressed',x==id); drawGrid(); };
+$('fact').onchange=()=>{ fAct=$('fact').value; limit=150; drawGrid(); };
+$('fmin').onchange=()=>{ limit=150; drawGrid(); };
+$('more').onclick=()=>{limit+=300;drawGrid();};
+$('hand').addEventListener('input',()=>{ lookup(); drawGrid(); try{localStorage.setItem('27dd-hand',$('hand').value);}catch(e){} });
+function route(){ const h=location.hash; if(h=='#model') return setMode('info');
+  const m=h.match(/^#(pre2|pre|sra|srb|3bp)-(\d+)$/); if(m){ if(GAMES[m[1]]!==G||!G.loaded) return setMode(m[1],+m[2]); if(+m[2]!==cur) show(+m[2]); return; }
+  setMode('pre2'); }
+window.addEventListener('hashchange',route);
+try{ const h=localStorage.getItem('27dd-hand'); if(h) $('hand').value=h; }catch(e){}
+fetch('data/info.html').then(r=>r.ok?r.text():'').then(t=>{ $('info').innerHTML=t; }).catch(()=>{});
+route();
+}
+</script>
+</body>
+</html>

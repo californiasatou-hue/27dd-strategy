@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>27DD 戦略研究まとめ</title><meta name="claude:search" content="PL 2-7 Double Drawの6-max・50BBの戦略研究をまとめたポータル。席別のオープン率の要約と、戦略ガイド、オープンレンジ表、ソルバー・ビューアへの入口を並べている。ポーカーの戦略資料集、ソルバー結果の目次ページ。">
+<style>
+  :root { --ink:#1b2333; --sub:#5b6577; --line:#dfe4ec; --accent:#2a6fd6; --bg:#f6f8fb; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:'Noto Sans CJK JP','Hiragino Sans','Yu Gothic',sans-serif; line-height:1.7; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 48px 24px 64px; }
+  header .tag { color: var(--accent); font-size: 13px; letter-spacing: .08em; font-weight: 700; }
+  header h1 { font-size: 40px; margin: 6px 0 8px; line-height: 1.2; }
+  header p { color: var(--sub); margin: 0; font-size: 16px; }
+  .band { margin: 32px 0 8px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px 24px; }
+  .band h2 { font-size: 15px; margin: 0 0 12px; color: var(--sub); font-weight: 700; }
+  .seats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .seat { text-align: center; padding: 10px 4px; border-radius: 8px; background: #f2f5fa; }
+  .seat b { display: block; font-size: 26px; line-height: 1.1; }
+  .seat span { font-size: 12px; color: var(--sub); }
+  .seat.hl { background: #e6effc; }
+  .band .note { font-size: 13px; color: var(--sub); margin: 12px 0 0; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 28px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 22px 22px 18px; display: flex; flex-direction: column; }
+  .card .num { font-size: 12px; color: var(--accent); font-weight: 700; letter-spacing: .08em; }
+  .card h3 { font-size: 20px; margin: 4px 0 8px; }
+  .card p { font-size: 14px; color: var(--sub); margin: 0 0 14px; flex: 1; }
+  .card ul { font-size: 13.5px; color: var(--ink); margin: 0 0 16px; padding-left: 18px; }
+  .card li { margin-bottom: 3px; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { display: inline-block; text-decoration: none; font-size: 14px; font-weight: 700; padding: 8px 14px; border-radius: 8px; background: var(--accent); color: #fff; }
+  .btn.ghost { background: #fff; color: var(--accent); border: 1px solid #bcd0f0; }
+  section.more { margin-top: 36px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .box { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; }
+  .box h2 { font-size: 16px; margin: 0 0 8px; }
+  .box ul { margin: 0; padding-left: 18px; font-size: 13.5px; }
+  .box li { margin-bottom: 5px; }
+  .log dt { font-weight: 700; font-size: 13px; color: var(--accent); }
+  .log dd { margin: 0 0 8px; font-size: 13.5px; }
+  footer { margin-top: 36px; font-size: 12px; color: var(--sub); }
+  @media (max-width: 760px) { .cards, section.more { grid-template-columns: 1fr; } .seats { grid-template-columns: repeat(5, 1fr); } .seat b { font-size: 20px; } header h1 { font-size: 30px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="tag">PL 2-7 DOUBLE DRAW ・ 6-MAX ・ 全員50BB</div>
+    <h1>27DD 戦略研究まとめ</h1>
+    <p>自作ソルバーで計算した近似均衡と、それにもとづく戦略ガイド・オープンレンジ表・ソルバー・ビューア。</p>
+  </header>
+
+  <div class="band">
+    <h2>席別のオープン率（標準モデル）</h2>
+    <div class="seats">
+      <div class="seat"><b>19%</b><span>UTG</span></div>
+      <div class="seat"><b>23%</b><span>HJ</span></div>
+      <div class="seat"><b>30%</b><span>CO</span></div>
+      <div class="seat hl"><b>40%</b><span>BTN</span></div>
+      <div class="seat"><b>50%</b><span>SB</span></div>
+    </div>
+    <p class="note">BBの守りは、UTGのオープンに約18%、BTNに約45%、SBに約63%。BTNは境目の手のEV差が小さく、45〜50%まで広げても損はごくわずか。</p>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="num">01</div>
+      <h3>戦略ガイド</h3>
+      <p>プリドローから最終ラウンド、スノー、リーク、トーナメントまでを12章にまとめた教材。図9点つき。</p>
+      <ul>
+        <li>9ローの切り分け（崩すか、パットか）</li>
+        <li>ポジション×交換枚数別のベットサイズ</li>
+        <li>スノーの手の選び方とサイズ</li>
+      </ul>
+      <div class="btns"><a class="btn" href="guide/index.html">読む</a><a class="btn ghost" href="guide/27DD-strategy-guide.pdf">PDF（33ページ）</a></div>
+    </div>
+    <div class="card">
+      <div class="num">02</div>
+      <h3>オープンレンジ表</h3>
+      <p>席ごとに、どの手をどれくらいの頻度で開くかを一覧にした表。初回の交換枚数ごとに分類。</p>
+      <ul>
+        <li>UTG〜SBの5席を一覧</li>
+        <li>標準モデルと基本モデル（参考）</li>
+        <li>各手の初回交換の頻度</li>
+      </ul>
+      <div class="btns"><a class="btn" href="range/index.html">開く</a></div>
+    </div>
+    <div class="card">
+      <div class="num">03</div>
+      <h3>ソルバー・ビューア</h3>
+      <p>ソルバーの解を、局面ごと・手ごとに確認できるツール。行動でのフィルタとEV順の並べ替えつき。</p>
+      <ul>
+        <li>プリドロー（標準モデル・基本モデル）</li>
+        <li>ポストドロー：SRP（IP・OOPオープン）と3ベット</li>
+        <li>モデルの前提と検証の記録</li>
+      </ul>
+      <div class="btns"><a class="btn" href="viewer/index.html">開く</a><a class="btn ghost" href="viewer/index.html#model">モデルの説明</a></div>
+    </div>
+  </div>
+
+  <section class="more">
+    <div class="box">
+      <h2>モデルの前提と注意</h2>
+      <ul>
+        <li>ブラインド0.5/1BB、アンティ・レークなし。オープンはUTG・HJ・SBが3BB、CO・BTNが2.5BB。3ベットはポット、その次はオールイン。</li>
+        <li>手を区分にまとめ、ベットサイズを絞った近似均衡です。厳密な均衡ではありません。</li>
+        <li>数ポイントの頻度差や、0.5BB未満のEV差には意味を持たせないでください。</li>
+        <li>3ベットポットの解は収束が甘く、参考程度です。</li>
+      </ul>
+    </div>
+    <div class="box">
+      <h2>更新履歴</h2>
+      <dl class="log">
+        <dt>2026-12-13</dt><dd>3人以上のポットの評価を改善した「標準モデル」に差し替え（BTN 37%→40%）。戦略ガイドとPDFを作成。</dd>
+        <dt>2026-12-12</dt><dd>9ローの切り分け、ベットサイズのまとめ、スノーの章を追加。</dd>
+        <dt>2026-12-11</dt><dd>6-max・50BBのプリドローとポストドローを反復で整合。SRPを「IPがオープン」「OOPがオープン」に分割。</dd>
+      </dl>
+    </div>
+  </section>
+
+  <footer>ポストドローの解は、標準モデルに差し替える前のレンジで解いたものです。</footer>
+</div>
+</body>
+</html>
