@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PL Badugi DD 6-max 戦略</title>
+<meta name="claude:search" content="PL Badugi Double Drawの6人卓・50BBについて、均衡に近い戦略をソルバーで求めた結果のページ。ポジションと状況を選ぶと、Badugi・3枚・2枚の手ごとにオープン、コール、3ベットの割合がヒートマップで表示される。ドロー後の引き方、ブレイクし方、パットブラフ、ベット頻度のまとめと、計算方法・近似の説明も載っている。レンジ表、プリフロップチャートに相当する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@800&family=Red+Hat+Text:wght@400;600&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1433;--bg2:#121d45;--ink:#eef1fb;--mute:#a9b2d6;--line:#26336b;--fold:#1c2858;--call:#4fc1c6;--raise:#e8452c;--jam:#f7e463;--blue:#3b4fd8}
+:root[data-theme=light]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Red Hat Text","Noto Sans JP",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display","Noto Sans JP",sans-serif;font-weight:800;line-height:1.1;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+pre,.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<style>@media print{.navbar{display:none}}</style></head>
+<body><div class="navbar" style="position:sticky;top:0;z-index:999;background:#16213a;color:#fff;font:13px/1.4 'Noto Sans CJK JP','Hiragino Sans',sans-serif;padding:9px 16px;display:flex;gap:16px;flex-wrap:wrap;align-items:center"><a href="../index.html" style="color:#fff;text-decoration:none;font-weight:700">← Badugi DD 戦略研究まとめ</a><a href="../guide/index.html" style="color:#c9d6ff;text-decoration:none">戦略ガイド</a><a href="../range/index.html" style="color:#fff;text-decoration:none">オープンレンジ表</a><a href="../kyozai/index.html" style="color:#c9d6ff;text-decoration:none">ドロー後の場合分け教材</a><a href="../spots/index.html" style="color:#c9d6ff;text-decoration:none">ドロー後スポット早見</a></div>
+
+<style>
+header{padding:36px 0 20px;border-bottom:1px solid var(--line)}
+header h1{font-size:clamp(30px,5vw,48px);max-width:22ch}
+header p{color:var(--mute);max-width:70ch;margin:14px 0 0}
+.rfi{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:22px}
+.rfi div{background:var(--bg2);border-radius:10px;padding:10px 12px}
+.rfi b{display:block;font:800 28px "Red Hat Display",sans-serif}
+.rfi span{color:var(--mute);font-size:14px}
+.rfi i{display:block;height:6px;border-radius:3px;background:var(--raise);margin-top:6px}
+@media(max-width:600px){.rfi{gap:6px}.rfi div{padding:8px}.rfi b{font-size:20px}}
+</style>
+<header>
+<div class="wrap">
+<h1>9Triで続ける基本はBTNで成り立ち、UTGでは7Tri、COでは8Triが境目</h1>
+<p>PL Badugi Double Draw、6人卓・全員50BB（SB 0.5 / BB 1、アンティなし）で、プリドローから最終ラウンドまでをCFR系のソルバーで解いた近似均衡です。条件は27DDの戦略ガイドと同じ（オープンはUTG・HJ・SB 3BB、CO・BTN 2.5BB、3ベットはポット、次はオールイン）。オープン（RFI）の割合は前から順に次のとおりです。</p>
+<div class="rfi" id="rfi"></div>
+</div>
+</header>
+
+<style>
+#ex{padding:26px 0 10px}
+.ctl{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.ctl label{color:var(--mute);font-size:15px}
+select{font:16px "Red Hat Text","Noto Sans JP",sans-serif;background:var(--bg2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:44px;max-width:100%}
+select:focus-visible,button:focus-visible{outline:3px solid var(--jam);outline-offset:2px}
+.tot{display:flex;height:34px;border-radius:8px;overflow:hidden;margin:16px 0 6px}
+.tot div{display:flex;align-items:center;padding:0 10px;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden}
+.sub{color:var(--mute);font-size:14px}
+.grids{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:22px;margin-top:18px}
+.grid h3{font-size:20px;margin-bottom:8px}
+table.g{border-collapse:separate;border-spacing:2px;width:100%;table-layout:fixed}
+table.g th{font:600 13px "Red Hat Text",sans-serif;color:var(--mute);padding:0}
+table.g td{height:24px;padding:0;border-radius:3px;background:transparent;cursor:pointer;position:relative}
+table.g td.c{display:table-cell}
+table.g td span{display:flex;height:100%;border-radius:3px;overflow:hidden}
+table.g td span i{display:block;height:100%}
+table.g td.sel{outline:2px solid var(--jam)}
+.ax{color:var(--mute);font-size:13px;margin-top:4px}
+#info{margin-top:16px;min-height:52px;background:var(--bg2);border-radius:10px;padding:12px 14px;font-size:15px}
+</style>
+<section id="ex">
+<div class="wrap">
+<div class="ctl">
+<label for="sit">状況</label>
+<select id="sit"></select>
+</div>
+<div class="tot" id="tot"></div>
+<div class="sub" id="share"></div>
+<div class="grids" id="grids"><p class="sub">読み込み中…</p></div>
+<div id="info">マスを押すと、その形の手の行動の割合が出ます。行＝いちばん高いカード、列＝2番目に高いカード（同じマスの手は低いカードで重みづけして平均）。</div>
+</div>
+</section>
+
+<style>
+section.t{padding:34px 0;border-top:1px solid var(--line)}
+section.t h2{font-size:clamp(24px,3.4vw,34px);margin-bottom:14px;max-width:30ch}
+section.t p,section.t li{max-width:72ch}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:22px}
+.card{background:var(--bg2);border-radius:12px;padding:16px 18px}
+.card h3{font-size:19px;margin-bottom:8px}
+table.d{border-collapse:collapse;width:100%;font-size:15px}
+table.d th,table.d td{text-align:start;padding:6px 8px;border-bottom:1px solid var(--line)}
+table.d th{color:var(--mute);font-weight:600}
+td.n{text-align:end;font-variant-numeric:tabular-nums}
+.pos{color:var(--call);font-weight:600}.neg{color:#ff8a75;font-weight:600}
+.bar{display:flex;height:22px;border-radius:5px;overflow:hidden;min-width:120px}
+.bar i{display:block;height:100%}
+.hl{color:var(--jam);font-weight:600}
+</style>
+<section class="t" id="pre">
+<div class="wrap">
+<h2>プリドロー：何でオープンし、何で守るか</h2>
+<div class="cols">
+<div class="card"><h3>オープンする手の目安</h3>
+<ul>
+<li><b>Badugiは全ポジションでオープン。</b>UTGのKQx・KJxだけは一部降りる。</li>
+<li><b>UTG（13%）：</b>6以下の3枚と、7の3枚のうち下がA2〜A4のもの（<span class="hl">7Triが境目</span>）。2枚は開かない。</li>
+<li><b>HJ（16%）：</b>7以下の3枚（76xは半分）、82x、83xの6割。</li>
+<li><b>CO（25%、解き直しで18〜26%）：</b>8以下の3枚（87xは半分）、92x〜94x、95xは半分。T2A〜K2Aは約半分、2枚のA2は7割。</li>
+<li><b>BTN（33%）：</b>9以下の3枚（98xは3割）、T2x〜T4x、<span class="hl">J2A・Q2A・K2A（上を切ってA2から2枚引く手）</span>、J3x〜K3xは3〜5割、2枚のA2・A3・32は半分（<span class="hl">9Triが境目</span>）。</li>
+<li><b>SB（42%、解き直しで40〜50%）：</b>BB一人が相手なので広い。9以下の3枚は全部、T〜Kの3枚も下2枚が4以下なら、2枚はA2〜A5・32・42・43・52。解き直すたびに数ポイント動く。</li>
+</ul></div>
+<div class="card"><h3>BBのディフェンス（コール＋3ベット）</h3>
+<table class="d" id="bbdef"><tr><th>相手のオープン</th><th>守る割合</th><th>内訳</th></tr></table>
+<p class="sub">前のポジションのオープンほどレンジが強く、BBはドロー後ずっと先に行動するため、守る範囲はかなり狭い。BTNに対しては、6〜9の3枚とA2〜43の2枚をコールで守り、最高位が5以上の2枚は降りる。SBに対する守りは、解き直すたびに数ポイント動く。</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="t" id="post">
+<div class="wrap">
+<h2>ドロー後：引き方・ブレイクし方・パットブラフ・ベット</h2>
+<p class="sub">BBがオープンにコールしたポット（ポット6BB・残り47.25BB）の解から、到達確率で重みづけした割合。OOP＝BB（先に宣言・先に行動）、IP＝オープナー。行は、その時点での手。詳しい数字と、ほかのポット（SB対BB、コールドコール、3ベットポット）との比較は戦略ガイドにある。</p>
+<div class="cols" id="postcards"></div>
+</div>
+</section>
+
+<section class="t" id="brk">
+<div class="wrap">
+<h2>お互いにドローしているときの最後のドロー：K32AのKは切る</h2>
+<p>最後のドローとリバーのベットだけを取り出して厳密に解いた結果（両者とも1回目に9以下の3枚から1枚引いた後、ポット12BB）。値は「ブレイクする − パット」のEV差をポット比で示す。</p>
+<div class="scroll"><table class="d" id="brktab"><tr><th>手</th><th>IP・相手9以下の3枚</th><th>IP・相手7以下の3枚</th><th>OOP（先に宣言）</th></tr></table></div>
+<p>ベットなしの勝率だけで比べるとK32Aでもブレイクする・パットはほぼ互角だが、ベットを入れるとブレイクする側が大きく有利になる。32Aは外れても相手の3枚に負けず、引いているので弱く見え、外れた相手からも払ってもらえる。逆にパットしたT〜KのBadugiは強さが見え、相手は外れたら降り、引けたときだけ勝負してくる。相手の3枚が強いほど、また先に宣言するOOPほどブレイクする範囲は狭くなる。</p>
+</div>
+</section>
+
+<section class="t" id="meth">
+<div class="wrap">
+<h2>どうやって求めたか、どこまで信じてよいか</h2>
+<div class="cols">
+<div class="card"><h3>手順</h3>
+<ol>
+<li>役の評価器とハンドクラス（1,092種）。配られた手の分布を全数え上げで確認（Badugi 6.34%、3枚 57.05%）。</li>
+<li>ドローの確率を全数え上げで計算し、手計算と一致を確認。</li>
+<li>ヘッズアップのドロー後ゲーム全体（1stドロー→ベット→2ndドロー→最終ベット）を、4種類のポット（BBがコール、SB対BB、コールドコール、3ベットポット）ごとにCFR+で解く。均衡からのずれはポットの0.15〜0.4%。</li>
+<li>解いた戦略から「自分の手×相手の手」のEV表を作り、6人のプリドローを解く末端の値にする。</li>
+<li>プリドローの解からドロー後のレンジを作り直して再計算する、を4周繰り返す。CO・SBが周ごとに揺れたので、最後は2周分のドロー後の値を平均して解いた。</li>
+</ol></div>
+<div class="card"><h3>近似と注意</h3>
+<ul>
+<li>条件は27DDの戦略ガイドと同じ：50BB、オープンはUTG・HJ・SB 3BB／CO・BTN 2.5BB、3ベットはポット、次はオールイン。第1ラウンド1/2・ポット、最終1/3・2/3・ポット。</li>
+<li>プレイヤー間のカードの重なりは無視。実際のカードで確かめると、勝率のずれは平均1ポイント前後。</li>
+<li>リンプなし、ドロー後はいつもヘッズアップ。マルチウェイがないぶん、BBの守りは実際より狭めに出ている可能性がある。</li>
+<li>解き直しの途中で2つの問題を直した。レンジに混ぜる配られた手の分布が多すぎてBBのレンジが崩れていたこと、まれなチェンジ枚数（3枚交換）の後の応じ方が解き始めの状態で固まり、弱い手のコールの価値が高く出ていたこと。</li>
+<li>6人のCFRには厳密な均衡の保証がない。各席が一人だけ戦略を変えて得られる利得は0.001BB/手未満。</li>
+</ul></div>
+</div>
+</div>
+</section>
+
+<style>footer{padding:24px 0 40px;color:var(--mute);font-size:14px;border-top:1px solid var(--line)}</style>
+<footer><div class="wrap" id="foot">PL Badugi DD 戦略研究</div></footer>
+
+<script>window.__STATS__={"d1_oop":{"actions":["パット","1枚","2枚","3枚"],"groups":{"Badugi J":{"share":0.018,"freq":[0.993,0.007,0.0,0.0]},"Badugi Q":{"share":0.038,"freq":[0.835,0.165,0.0,0.0]},"Badugi K":{"share":0.051,"freq":[0.682,0.317,0.001,0.0]},"3枚 5以下":{"share":0.146,"freq":[0.0,1.0,0.0,0.0]},"3枚 6":{"share":0.152,"freq":[0.0,1.0,0.0,0.0]},"3枚 7":{"share":0.154,"freq":[0.0,1.0,0.0,0.0]},"3枚 8":{"share":0.103,"freq":[0.0,1.0,0.0,0.0]},"3枚 9":{"share":0.076,"freq":[0.0,1.0,0.0,0.0]},"3枚 T以上":{"share":0.106,"freq":[0.04,0.49,0.468,0.002]},"2枚 4以下":{"share":0.09,"freq":[0.0,0.0,1.0,0.0]},"2枚 5以上":{"share":0.051,"freq":[0.41,0.0,0.452,0.138]}}},"d1_ip_vs1":{"actions":["パット","1枚","2枚","3枚"],"groups":{"Badugi 8以下":{"share":0.027,"freq":[1.0,0.0,0.0,0.0]},"Badugi 9":{"share":0.022,"freq":[1.0,0.0,0.0,0.0]},"Badugi T":{"share":0.033,"freq":[0.94,0.06,0.0,0.0]},"Badugi J":{"share":0.046,"freq":[0.92,0.08,0.0,0.0]},"Badugi Q":{"share":0.057,"freq":[0.906,0.094,0.0,0.0]},"Badugi K":{"share":0.071,"freq":[0.908,0.092,0.0,0.0]},"3枚 5以下":{"share":0.134,"freq":[0.0,1.0,0.0,0.0]},"3枚 6":{"share":0.122,"freq":[0.0,1.0,0.0,0.0]},"3枚 7":{"share":0.155,"freq":[0.001,0.999,0.0,0.0]},"3枚 8":{"share":0.132,"freq":[0.062,0.938,0.0,0.0]},"3枚 9":{"share":0.089,"freq":[0.233,0.767,0.0,0.0]},"3枚 T以上":{"share":0.069,"freq":[0.242,0.207,0.551,0.0]},"2枚 4以下":{"share":0.041,"freq":[0.021,0.0,0.979,0.0]}}},"d1_ip_vs0":{"actions":["パット","1枚","2枚","3枚"],"groups":{"Badugi 8以下":{"share":0.027,"freq":[1.0,0.0,0.0,0.0]},"Badugi 9":{"share":0.022,"freq":[1.0,0.0,0.0,0.0]},"Badugi T":{"share":0.033,"freq":[1.0,0.0,0.0,0.0]},"Badugi J":{"share":0.046,"freq":[1.0,0.0,0.0,0.0]},"Badugi Q":{"share":0.057,"freq":[0.907,0.093,0.0,0.0]},"Badugi K":{"share":0.071,"freq":[0.645,0.355,0.0,0.0]},"3枚 5以下":{"share":0.134,"freq":[0.0,1.0,0.0,0.0]},"3枚 6":{"share":0.122,"freq":[0.0,1.0,0.0,0.0]},"3枚 7":{"share":0.155,"freq":[0.001,0.999,0.0,0.0]},"3枚 8":{"share":0.132,"freq":[0.015,0.985,0.0,0.0]},"3枚 9":{"share":0.089,"freq":[0.069,0.931,0.0,0.0]},"3枚 T以上":{"share":0.069,"freq":[0.374,0.615,0.011,0.0]},"2枚 4以下":{"share":0.041,"freq":[0.87,0.0,0.13,0.0]}}},"bet1_ip_vs_bet":{"actions":["フォールド","コール","レイズ"],"groups":{"Badugi 7以下":{"share":0.047,"freq":[0.0,0.199,0.801]},"Badugi 8":{"share":0.03,"freq":[0.0,0.123,0.877]},"Badugi 9":{"share":0.029,"freq":[0.0,0.413,0.587]},"Badugi T":{"share":0.024,"freq":[0.001,0.685,0.314]},"Badugi J":{"share":0.024,"freq":[0.018,0.728,0.254]},"Badugi Q・K":{"share":0.05,"freq":[0.123,0.647,0.231]},"3枚 6以下":{"share":0.342,"freq":[0.056,0.766,0.178]},"3枚 7・8":{"share":0.272,"freq":[0.698,0.164,0.139]},"3枚 9以上":{"share":0.131,"freq":[0.792,0.117,0.09]},"2枚以下":{"share":0.051,"freq":[0.965,0.004,0.031]}}},"bet1_oop_vs_bet":{"actions":["フォールド","コール","レイズ"],"groups":{"Badugi 7以下":{"share":0.034,"freq":[0.0,0.048,0.952]},"Badugi 8":{"share":0.018,"freq":[0.0,0.104,0.896]},"Badugi 9":{"share":0.011,"freq":[0.0,0.729,0.271]},"Badugi T":{"share":0.019,"freq":[0.0,0.81,0.19]},"Badugi J":{"share":0.023,"freq":[0.001,0.961,0.038]},"Badugi Q・K":{"share":0.077,"freq":[0.411,0.463,0.127]},"3枚 6以下":{"share":0.354,"freq":[0.303,0.586,0.112]},"3枚 7・8":{"share":0.221,"freq":[0.926,0.034,0.039]},"3枚 9以上":{"share":0.154,"freq":[0.922,0.007,0.071]},"2枚以下":{"share":0.088,"freq":[0.978,0.001,0.021]}}},"final_ip_after_check_all":{"actions":["チェック","1/3","2/3","ポット","オールイン"],"groups":{"Badugi 7以下":{"share":0.088,"freq":[0.001,0.039,0.229,0.552,0.179]},"Badugi 8":{"share":0.052,"freq":[0.057,0.038,0.09,0.668,0.147]},"Badugi 9":{"share":0.063,"freq":[0.107,0.142,0.166,0.539,0.045]},"Badugi T":{"share":0.071,"freq":[0.214,0.222,0.285,0.263,0.016]},"Badugi J":{"share":0.071,"freq":[0.574,0.144,0.127,0.142,0.013]},"Badugi Q・K":{"share":0.163,"freq":[0.776,0.04,0.087,0.083,0.015]},"3枚 6以下":{"share":0.242,"freq":[0.768,0.069,0.138,0.014,0.011]},"3枚 7・8":{"share":0.158,"freq":[0.522,0.03,0.148,0.279,0.021]},"3枚 9以上":{"share":0.079,"freq":[0.402,0.108,0.193,0.263,0.033]},"2枚以下":{"share":0.012,"freq":[0.395,0.076,0.207,0.289,0.032]}}},"final_oop_first_all":{"actions":["チェック","1/3","2/3","ポット","オールイン"],"groups":{"Badugi 7以下":{"share":0.096,"freq":[0.328,0.166,0.139,0.242,0.125]},"Badugi 8":{"share":0.043,"freq":[0.244,0.246,0.069,0.328,0.112]},"Badugi 9":{"share":0.045,"freq":[0.459,0.122,0.121,0.278,0.02]},"Badugi T":{"share":0.052,"freq":[0.533,0.165,0.177,0.12,0.005]},"Badugi J":{"share":0.061,"freq":[0.581,0.266,0.102,0.049,0.001]},"Badugi Q・K":{"share":0.128,"freq":[0.518,0.384,0.058,0.023,0.016]},"3枚 6以下":{"share":0.352,"freq":[0.761,0.174,0.053,0.008,0.003]},"3枚 7・8":{"share":0.126,"freq":[0.732,0.109,0.081,0.067,0.011]},"3枚 9以上":{"share":0.072,"freq":[0.376,0.196,0.172,0.222,0.034]},"2枚以下":{"share":0.026,"freq":[0.469,0.429,0.045,0.045,0.012]}}},"final_oop_vs_bet":{"actions":["フォールド","コール","レイズ","オールイン"],"groups":{"Badugi 7以下":{"share":0.048,"freq":[0.0,0.014,0.437,0.548]},"Badugi 8":{"share":0.016,"freq":[0.0,0.569,0.269,0.161]},"Badugi 9":{"share":0.027,"freq":[0.013,0.867,0.098,0.023]},"Badugi T":{"share":0.041,"freq":[0.099,0.846,0.042,0.013]},"Badugi J":{"share":0.051,"freq":[0.368,0.606,0.014,0.011]},"Badugi Q・K":{"share":0.107,"freq":[0.586,0.393,0.013,0.008]},"3枚 6以下":{"share":0.488,"freq":[0.626,0.342,0.015,0.017]},"3枚 7・8":{"share":0.158,"freq":[0.84,0.126,0.032,0.002]},"3枚 9以上":{"share":0.045,"freq":[0.968,0.006,0.023,0.003]},"2枚以下":{"share":0.021,"freq":[0.989,0.0,0.01,0.0]}}},"final_ip_vs_bet":{"actions":["フォールド","コール","レイズ","オールイン"],"groups":{"Badugi 7以下":{"share":0.068,"freq":[0.0,0.062,0.799,0.139]},"Badugi 8":{"share":0.025,"freq":[0.002,0.293,0.614,0.091]},"Badugi 9":{"share":0.035,"freq":[0.026,0.622,0.335,0.017]},"Badugi T":{"share":0.047,"freq":[0.07,0.749,0.173,0.008]},"Badugi J":{"share":0.039,"freq":[0.204,0.694,0.095,0.007]},"Badugi Q・K":{"share":0.103,"freq":[0.438,0.53,0.028,0.004]},"3枚 6以下":{"share":0.44,"freq":[0.433,0.514,0.048,0.005]},"3枚 7・8":{"share":0.199,"freq":[0.733,0.162,0.104,0.001]},"3枚 9以上":{"share":0.036,"freq":[0.839,0.086,0.072,0.003]}}},"d2_oop_me_bet_called":{"actions":["パット","1枚","2枚"],"groups":{"Badugi 8以下":{"share":0.205,"freq":[1.0,0.0,0.0]},"Badugi 9":{"share":0.068,"freq":[1.0,0.0,0.0]},"Badugi T":{"share":0.062,"freq":[1.0,0.0,0.0]},"Badugi J":{"share":0.07,"freq":[0.999,0.001,0.0]},"Badugi Q":{"share":0.079,"freq":[0.992,0.008,0.0]},"Badugi K":{"share":0.082,"freq":[0.984,0.015,0.0]},"3枚 5以下":{"share":0.093,"freq":[0.035,0.965,0.0]},"3枚 6":{"share":0.058,"freq":[0.047,0.953,0.0]},"3枚 7":{"share":0.071,"freq":[0.115,0.885,0.001]},"3枚 8":{"share":0.072,"freq":[0.465,0.535,0.0]},"3枚 9":{"share":0.057,"freq":[0.89,0.109,0.001]},"3枚 T以上":{"share":0.059,"freq":[0.935,0.06,0.005]},"2枚 5以上":{"share":0.021,"freq":[0.998,0.0,0.002]}}},"d2_ip_me_bet_called_vs1":{"actions":["パット","1枚","2枚"],"groups":{"Badugi 8以下":{"share":0.154,"freq":[1.0,0.0,0.0]},"Badugi 9":{"share":0.059,"freq":[1.0,0.0,0.0]},"Badugi T":{"share":0.053,"freq":[1.0,0.0,0.0]},"Badugi J":{"share":0.07,"freq":[0.996,0.004,0.0]},"Badugi Q":{"share":0.056,"freq":[0.981,0.019,0.0]},"Badugi K":{"share":0.086,"freq":[0.981,0.019,0.0]},"3枚 5以下":{"share":0.147,"freq":[0.0,1.0,0.0]},"3枚 6":{"share":0.011,"freq":[0.01,0.985,0.004]},"3枚 7":{"share":0.029,"freq":[0.325,0.669,0.006]},"3枚 8":{"share":0.167,"freq":[0.402,0.598,0.001]},"3枚 9":{"share":0.114,"freq":[0.331,0.666,0.003]},"3枚 T以上":{"share":0.045,"freq":[0.289,0.638,0.073]}}},"d2_oop_checks":{"actions":["パット","1枚","2枚"],"groups":{"Badugi 8以下":{"share":0.053,"freq":[1.0,0.0,0.0]},"Badugi T":{"share":0.018,"freq":[1.0,0.0,0.0]},"Badugi J":{"share":0.021,"freq":[0.994,0.006,0.0]},"Badugi Q":{"share":0.037,"freq":[0.966,0.03,0.004]},"Badugi K":{"share":0.044,"freq":[0.835,0.136,0.029]},"3枚 5以下":{"share":0.216,"freq":[0.007,0.993,0.0]},"3枚 6":{"share":0.176,"freq":[0.0,1.0,0.0]},"3枚 7":{"share":0.155,"freq":[0.003,0.997,0.0]},"3枚 8":{"share":0.091,"freq":[0.064,0.889,0.047]},"3枚 9":{"share":0.065,"freq":[0.18,0.752,0.068]},"3枚 T以上":{"share":0.062,"freq":[0.263,0.24,0.497]},"2枚 4以下":{"share":0.027,"freq":[0.001,0.0,0.999]},"2枚 5以上":{"share":0.025,"freq":[0.815,0.0,0.185]}}}};</script>
+<script>
+{
+const AC={fold:"var(--fold)",check:"var(--fold)",call:"var(--call)",open:"var(--raise)","3bet":"var(--raise)","4bet":"var(--jam)"};
+const AJ={fold:"フォールド",call:"コール",open:"オープン","3bet":"3ベット","4bet":"4ベット（オールイン）"};
+const NJ={UTG:"UTG",HJ:"HJ",CO:"CO",BTN:"BTN",SB:"SB",BB:"BB"};
+const R="A23456789TJQK";
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function jp(tag){
+  let m;
+  if(m=tag.match(/^RFI (\w+)$/))return `${m[1]}：先に入る（オープンするか）`;
+  if(m=tag.match(/^(\w+) vs (\w+) open$/))return `${m[1]}：${m[2]}のオープンに対して`;
+  if(m=tag.match(/^(\w+) open vs (\w+) 3bet$/))return `${m[1]}：オープン後、${m[2]}の3ベットに対して`;
+  if(m=tag.match(/^(\w+) 3bet vs (\w+) 4bet$/))return `${m[1]}：3ベット後、${m[2]}の4ベット（オールイン）に対して`;
+  return tag;
+}
+function grp(tag){
+  if(tag.startsWith("RFI"))return "オープン（RFI）";
+  if(/vs \w+ open$/.test(tag))return "オープンに対して";
+  if(/3bet$/.test(tag))return "3ベットに対して";
+  return "4ベットに対して";
+}
+let DATA=[],cur=null,selKey=null;
+const sit=document.getElementById("sit");
+function bar(labels,vals){return labels.map((l,i)=>vals[i]>0?`<i style="width:${vals[i]}%;background:${AC[l]}"></i>`:"").join("")}
+function render(){
+  const nd=DATA.find(d=>d.tag===sit.value);cur=nd;selKey=null;
+  try{location.hash="";}catch(e){}
+  document.getElementById("tot").innerHTML=nd.labels.map((l,i)=>nd.total[i]>0?`<div style="width:${nd.total[i]}%;background:${AC[l]};color:${l==="fold"?"var(--ink)":"#0b1433"}">${esc(AJ[l])} ${nd.total[i]}%</div>`:"").join("");
+  document.getElementById("share").textContent=nd.labels.map((l,i)=>`${AJ[l]} ${nd.total[i]}%`).join("・")+`。この状況に来るのは、配られた手のうち（自分の行動だけで見て）${(nd.share*100).toFixed(1)}%。`;
+  const spec=[["4","Badugi（4枚）",4,3],["3","3枚",3,2],["2","2枚",2,1]];
+  document.getElementById("grids").innerHTML=spec.map(([n,title,t0,s0])=>{
+    const g=nd.g[n]||{};
+    const cols=[];for(let s=(n==="2"?0:s0-1);s<12;s++)cols.push(s);
+    const head=`<tr><th></th>${cols.map(s=>`<th>${R[s]}</th>`).join("")}</tr>`;
+    const rows=[];for(let t=t0-1;t<13;t++){
+      rows.push(`<tr><th>${R[t]}</th>${cols.map(s=>{const v=g[`${t},${s}`];return v?`<td data-k="${n}|${t}|${s}" title="${R[t]}${R[s]}"><span>${bar(nd.labels,v)}</span></td>`:"<td></td>"}).join("")}</tr>`)}
+    return `<div class="grid"><h3>${title}</h3><table class="g">${head}${rows.join("")}</table><div class="ax">行＝いちばん高いカード、列＝2番目のカード</div></div>`;
+  }).join("");
+}
+document.getElementById("grids").addEventListener("click",e=>{
+  const td=e.target.closest("td[data-k]");if(!td||!cur)return;
+  document.querySelectorAll("td.sel").forEach(x=>x.classList.remove("sel"));td.classList.add("sel");
+  const [n,t,s]=td.dataset.k.split("|").map(Number);const v=cur.g[n][`${t},${s}`];
+  const name=n===4?`${R[t]}${R[s]}のBadugi`:n===3?`${R[t]}${R[s]}…の3枚`:`${R[t]}${R[s]}の2枚`;
+  document.getElementById("info").innerHTML=`<b>${esc(name)}</b>：`+cur.labels.map((l,i)=>`${esc(AJ[l])} ${v[i]}%`).join("　");
+});
+sit.addEventListener("change",render);
+
+const STATS=window.__STATS__;
+fetch("data.json").then(r=>r.json()).then(d=>{
+  DATA=d;
+  const groups={};d.forEach(x=>{(groups[grp(x.tag)]=groups[grp(x.tag)]||[]).push(x)});
+  sit.innerHTML=Object.entries(groups).map(([g,xs])=>`<optgroup label="${esc(g)}">${xs.map(x=>`<option value="${esc(x.tag)}">${esc(jp(x.tag))}</option>`).join("")}</optgroup>`).join("");
+  const order=["UTG","HJ","CO","BTN","SB"];
+  document.getElementById("rfi").innerHTML=order.map(p=>{const nd=d.find(x=>x.tag==="RFI "+p);const v=nd.total[1];return `<div><span>${p}</span><b>${v.toFixed(0)}%</b><i style="width:${Math.min(100,v*2)}%"></i></div>`}).join("");
+  const bb=["UTG","HJ","CO","BTN","SB"].map(p=>d.find(x=>x.tag===`BB vs ${p} open`));
+  document.getElementById("bbdef").insertAdjacentHTML("beforeend",bb.map(nd=>{const p=nd.tag.split(" ")[2];const def=nd.total[1]+nd.total[2];return `<tr><td>${p}</td><td class="n">${def.toFixed(0)}%</td><td><div class="bar">${bar(nd.labels,nd.total)}</div></td></tr>`}).join(""));
+  render();
+}).catch(()=>{document.getElementById("grids").innerHTML='<p class="sub">データを読み込めませんでした。ページを開き直してください。</p>'});
+
+// ドロー後のまとめ
+const P=STATS||{};
+const PC={"パット":"var(--jam)","1/3":"#f6c97a","1/2":"#f2b45c","2/3":"#e48a45","ポット":"var(--raise)","オールイン":"#7a1f12","パット/パットブラフ":"var(--jam)","1枚":"var(--call)","2枚":"var(--blue)","3枚":"#8a5cf6","チェック":"var(--fold)","ベット":"var(--raise)","フォールド":"var(--fold)","コール":"var(--call)","レイズ":"var(--raise)"};
+function ptable(title,key,note){
+  const s=P[key];if(!s)return"";
+  const rows=Object.entries(s.groups).map(([g,v])=>`<tr><td>${esc(g)}</td><td><div class="bar">${s.actions.map((a,i)=>v.freq[i]>0.005?`<i title="${esc(a)} ${Math.round(v.freq[i]*100)}%" style="width:${v.freq[i]*100}%;background:${PC[a]}"></i>`:"").join("")}</div></td><td class="n">${s.actions.map((a,i)=>v.freq[i]>=0.05?`${esc(a)} ${Math.round(v.freq[i]*100)}%`:"").filter(Boolean).join("・")}</td></tr>`).join("");
+  return `<div class="card"><h3>${esc(title)}</h3><p class="sub">${esc(note)}</p><div class="scroll"><table class="d">${rows}</table></div></div>`;
+}
+document.getElementById("postcards").innerHTML=[
+  ptable("1stドロー（OOP＝BB、先に宣言）","d1_oop","9以下のTriは1枚交換。下が54A以下のK、下が43A以下のQのBadugiはブレイクする。J以下のBadugiはパット。"),
+  ptable("1stドロー（IP、相手が1枚のとき）","d1_ip_vs1","相手が1枚なら、下が良いJ・TのBadugiまでブレイクする。T以上のTriは下2枚が良ければ2枚交換。"),
+  ptable("第1ラウンド：IPがOOPのベットを受けたとき","bet1_ip_vs_bet","外れた6以下のTriは降りない。7以上のTriは降りるのが基本。7・8のBadugiはレイズ。"),
+  ptable("2ndドロー：OOPが打ってコールされた後","d2_oop_me_bet_called","外れた8・9以上の粗いTriは、パットしてパットブラフ。6以下のTriは引く。"),
+  ptable("2ndドロー：チェック同士の後（OOP）","d2_oop_checks","強さを見せていないので、パットブラフはほとんどしない。"),
+  ptable("最終ラウンド：IPがチェックを受けたとき","final_ip_after_check_all","7以下のBadugiは必ず打つ（ポット以上が中心）。Q・KのBadugiと6以下のTriはショーダウンへ。9以上のTriはブラフ。"),
+  ptable("最終ラウンド：OOPがIPのベットを受けたとき","final_oop_vs_bet","9のBadugiは降りない。6以下のTriは3分の1ほどコールしてパットブラフを捕まえる。9以上のTriは降りる。")
+].join("");
+document.getElementById("brktab").insertAdjacentHTML("beforeend",[
+ ["K32A",15,10,10],["K43A",9,-2,5],["K52A",3,-8,1],["K54A",-5,-15,-5],["Q32A",13,8,5],["Q43A",6,-4,0],["J32A",9,4,0],["J43A",3,-8,-5],["T32A",5,0,-5],["T43A",-2,-13,-10],["9432",-16,-21,-31]
+].map(([h,...v])=>`<tr><td>${h}</td>${v.map(x=>`<td class="n ${x>0?"pos":x<0?"neg":""}">${x>0?"+":""}${x}%</td>`).join("")}</tr>`).join(""));
+}
+</script>
+</body>
+</html>
